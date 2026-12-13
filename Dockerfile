@@ -8,14 +8,14 @@ FROM golang:1.27-trixie AS golang
 
 FROM golangci/golangci-lint:v2.15 AS golangci-lint
 
-FROM goreleaser/goreleaser:v2.20.3 AS goreleaser
+FROM goreleaser/goreleaser:v2.20.5 AS goreleaser
 
 # develop is the toolbox every make target runs in: Go, Node, wails3, the
 # linter and GoReleaser, so that nothing but Docker has to be installed on
 # the host. It is Debian rather than Alpine because the race detector needs
 # glibc. The checkout mounted on /app is owned by whoever owns it on the
 # host, which git refuses to read as root unless it is told it is safe.
-FROM node:26.13-trixie AS develop
+FROM node:26.14-trixie AS develop
 
 COPY --from=golang /usr/local/go /usr/local/go
 COPY --from=golangci-lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
@@ -64,7 +64,7 @@ RUN GOARM="${TARGETVARIANT#v}" CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGET
 
 # rootfs is what the image holds beside the binary: the certificates the API
 # is verified with, and a home for the configuration and the sessions.
-FROM --platform=$BUILDPLATFORM alpine:3.24 AS rootfs
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS rootfs
 
 RUN mkdir -p /home/tarhche/.tarhche
 
