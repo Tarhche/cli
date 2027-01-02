@@ -1,17 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What the Android app is and may do (wails.yaml). Wails' own asks for the
-     camera, the location and more, which this app has no use of. Nothing of it
-     is backed up: what it keeps is its sessions. -->
+     camera, the location and more, which this app has no use of. It asks
+     Android to install its own newer releases, which Android asks its user of.
+     Nothing of it is backed up: what it keeps is its sessions. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Tarhche"
-        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.WailsApp">
 

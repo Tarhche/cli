@@ -8,6 +8,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui/lucide"
 
 	"github.com/Tarhche/cli/internal/api"
+	"github.com/Tarhche/cli/internal/desktop"
 	"github.com/Tarhche/cli/internal/workload"
 )
 
@@ -31,34 +32,36 @@ func servicesText(stack workload.StackManifest) string {
 	return strings.Join(said, ", ")
 }
 
-// stackLifecycle is how a stack is started, stopped and restarted.
-func stackLifecycle(s scope, stack workload.StackManifest, then func()) lifecycle {
+// stackLifecycle is how a stack is started, stopped and restarted, each the
+// way it may be.
+func stackLifecycle(s scope, stack workload.StackManifest, may desktop.KindAbilities, then func()) lifecycle {
 	uuid := stack.Metadata.UUID
 
 	return lifecycle{
-		interruption: interruptsStack, name: stackName(stack), state: stack.Status.State, may: s.session.access.Get().abilities.Stacks, then: then,
-		start:   s.estate(func(ctx context.Context, c *workload.Client) error { return c.StartStack(ctx, uuid) }),
-		stop:    s.estate(func(ctx context.Context, c *workload.Client) error { return c.StopStack(ctx, uuid) }),
-		restart: s.estate(func(ctx context.Context, c *workload.Client) error { return c.RestartStack(ctx, uuid) }),
+		interruption: interruptsStack, name: stackName(stack), state: stack.Status.State, may: may, then: then,
+		start:   s.estate(may.Start, func(ctx context.Context, c *workload.Client) error { return c.StartStack(ctx, uuid) }),
+		stop:    s.estate(may.Stop, func(ctx context.Context, c *workload.Client) error { return c.StopStack(ctx, uuid) }),
+		restart: s.estate(may.Restart, func(ctx context.Context, c *workload.Client) error { return c.RestartStack(ctx, uuid) }),
 	}
 }
 
-// deleteStack asks whether to delete a stack, and does.
-func deleteStack(s scope, stack workload.StackManifest, then func()) {
+// deleteStack asks whether to delete a stack, and does, the way way.
+func deleteStack(s scope, stack workload.StackManifest, way desktop.Way, then func()) {
 	s.remove(deletion{
 		kind: "stack", name: stackName(stack), description: "Its containers and networks go with it; its volumes and its VM stay.", then: then,
 		do: func(ctx context.Context, _, _ bool) error {
-			return s.estate(func(ctx context.Context, c *workload.Client) error { return c.DeleteStack(ctx, stack.Metadata.UUID) })(ctx)
+			return s.estate(way, func(ctx context.Context, c *workload.Client) error { return c.DeleteStack(ctx, stack.Metadata.UUID) })(ctx)
 		},
 	})
 }
 
-// stacksPage are one's stacks: services of a compose file, run as
-// containers of a Docker VM.
-func stacksPage(s scope) fluidui.Element {
-	may := s.session.access.Get().abilities.Stacks
+// stacksPage are the stacks, one's own or everybody's: services of a compose
+// file, run as containers of a Docker VM.
+func stacksPage(s scope, v view) fluidui.Element {
+	may := s.session.access.Get().abilities
+	of := listedBy(v, may.Stacks)
 	page := fluidui.NewProperty(1)
-	stacks := paged(s, page, func(ctx context.Context, c *workload.Client, page uint) (api.Page[workload.StackManifest], error) {
+	stacks := paged(s, of.way, page, func(ctx context.Context, c *workload.Client, page uint) (api.Page[workload.StackManifest], error) {
 		return c.StackPage(ctx, page)
 	})
 
@@ -66,7 +69,7 @@ func stacksPage(s scope) fluidui.Element {
 
 	none := ""
 
-	if may.Create {
+	if may.DeployStack {
 		actions = append(actions, button("Deploy stack", lucide.Plus, fluidui.Default, func() { s.open(view{page: pageDeployStack}) }))
 		none = "Deploy one from a compose file."
 	}
@@ -77,36 +80,40 @@ func stacksPage(s scope) fluidui.Element {
 		title:   stackName,
 		heading: "Name",
 		detail:  func(stack workload.StackManifest) string { return stack.Metadata.Slug },
-		brief:   func(stack workload.StackManifest) string { return joined(stack.VMName, servicesText(stack)) },
+		brief: func(stack workload.StackManifest) string {
+			return joined(of.said(s, stack.Metadata.OwnerUUID, stack.Owner), stack.VMName, servicesText(stack))
+		},
 		fields: []field[workload.StackManifest]{
 			{title: "Services", share: 2, text: servicesText},
 			{title: "VM", width: 130, text: func(stack workload.StackManifest) string { return stack.VMName }},
-			{title: "Created", width: 110, text: func(stack workload.StackManifest) string { return ago(stack.Metadata.CreatedAt) }},
+			{title: of.last("Created"), width: lastWidth, text: func(stack workload.StackManifest) string {
+				return of.lastText(s, stack.Metadata.CreatedAt, stack.Metadata.OwnerUUID, stack.Owner)
+			}},
 		},
 		state: func(stack workload.StackManifest) (string, string) {
 			return stack.Status.State, why(stack.Status.Failure, stack.Status.Reason)
 		},
 		actions: func(stack workload.StackManifest) []action {
-			return append(stackLifecycle(s, stack, stacks.reload).actions(s), offered(
-				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Delete, func() { deleteStack(s, stack, stacks.reload) })},
+			may := may.Stack(stack.Metadata.UUID, of.own(s, stack.Metadata.OwnerUUID))
+
+			return append(stackLifecycle(s, stack, may, stacks.reload).actions(s), offered(
+				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Delete.Open(), func() { deleteStack(s, stack, may.Delete, stacks.reload) })},
 			)...)
+		},
+		open: func(stack workload.StackManifest) func() {
+			return when(may.ReadStack(stack.Metadata.UUID).Open(), func() { s.open(view{page: pageStack, id: stack.Metadata.UUID}) })
 		},
 	}
 
-	if may.Show {
-		listing.open = func(stack workload.StackManifest) { s.open(view{page: pageStack, id: stack.Metadata.UUID}) }
-	}
-
-	return fluidui.NewFlex(filling(),
-		header("Stacks", "Services of a compose file, each a container of a Docker VM.", actions...),
-		stacks.shown(s, "Your stacks could not be read", func(s scope, read fluidui.Ref[api.Page[workload.StackManifest]]) fluidui.Element {
+	return fluidui.NewFlex(filling(), append(of.headed(s, v, may.Stacks, "Stacks", "Services of a compose file, each a container of a Docker VM.", actions...),
+		stacks.shown(s, of.unread("stacks"), func(s scope, read fluidui.Ref[api.Page[workload.StackManifest]]) fluidui.Element {
 			all := itemsOf(read)
 
-			return filled(s, all, nothing(lucide.Boxes, "No stacks yet", none), func(s scope) fluidui.Element {
+			return filled(s, all, nothing(lucide.Boxes, "No stacks yet", of.none(none)), func(s scope) fluidui.Element {
 				return fluidui.NewFlex(filling(), listing.element(s, all), pager(s, pagesOf(read), page))
 			})
 		}),
-	)
+	)...)
 }
 
 // stackVM is the Docker VM a stack lives in: the one among what it refers
@@ -156,22 +163,25 @@ func stackParts(stack workload.StackManifest) []stackPart {
 	return parts
 }
 
-// stackPage is one of one's stacks: where it is and why when it says, the
+// stackPage is one stack, one's own or somebody else's: where it is and why when it says, the
 // Docker VM it lives in, its compose file, folded, and the containers it
 // has now. It is started, stopped, restarted or deleted, never changed: a
 // different file is a different stack.
 func stackPage(s scope, uuid string) fluidui.Element {
-	may := s.session.access.Get().abilities
-	stack := read(s, poll, ask(s.app, func(ctx context.Context, c *workload.Client) (workload.StackManifest, error) {
+	abilities := s.session.access.Get().abilities
+	way := abilities.ReadStack(uuid)
+	stack := read(s, poll, ask(s.app, way, func(ctx context.Context, c *workload.Client) (workload.StackManifest, error) {
 		return c.Stack(ctx, uuid)
 	}))
 
 	return detailed(s, stack, "Stack", "The stack could not be read", func(s scope, now fluidui.Ref[workload.StackManifest]) fluidui.Element {
+		may := abilities.Stack(uuid, way == desktop.OwnWay || abilities.Owns(now.Get().Metadata.OwnerUUID))
+
 		head := headOf(s, now, func(stack workload.StackManifest) headline {
-			return headline{name: stackName(stack), description: joined("Stack", firstOf(stack.Metadata.Slug, uuid)), state: stack.Status.State, reason: why(stack.Status.Failure, stack.Status.Reason)}
+			return headline{name: stackName(stack), description: joined("Stack", firstOf(stack.Metadata.Slug, uuid), ownerText(s, stack.Metadata.OwnerUUID, stack.Owner, "of ")), state: stack.Status.State, reason: why(stack.Status.Failure, stack.Status.Reason)}
 		}, func(shown workload.StackManifest) (first, more []action) {
-			return stackLifecycle(s, shown, stack.reload).actions(s), offered(
-				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Stacks.Delete, func() { deleteStack(s, shown, s.goneBack) })},
+			return stackLifecycle(s, shown, may, stack.reload).actions(s), offered(
+				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Delete.Open(), func() { deleteStack(s, shown, may.Delete, s.goneBack) })},
 			)
 		})
 
@@ -189,24 +199,24 @@ func stackPage(s scope, uuid string) fluidui.Element {
 
 		return fluidui.NewFlex(filling(), head, scrolling(
 			reason,
-			stackFacts(s, now, may.VMs.Show),
+			stackFacts(s, now, abilities),
 			folded(s, "Compose file", fluidui.Computed(now, func(stack workload.StackManifest) string { return stack.Spec.Compose })),
 			heading("Containers"),
-			stackContainers(s, parts, vm, may.Containers.Show),
+			stackContainers(s, parts, vm, abilities),
 		))
 	})
 }
 
 // stackFacts is what a stack is, and the Docker VM it lives in.
-func stackFacts(s scope, now fluidui.Ref[workload.StackManifest], openable bool) fluidui.Element {
+func stackFacts(s scope, now fluidui.Ref[workload.StackManifest], may desktop.Abilities) fluidui.Element {
 	return slot(s, fluidui.Computed(now, func(stack workload.StackManifest) workload.StackManifest {
 		stack.Status = workload.StackStatus{}
 
 		return stack
 	}), func(s scope, stack workload.StackManifest) fluidui.Element {
 		vm := fact{name: "VM", value: firstOf(stack.VMName, stack.Spec.VM.Name, stackVM(stack))}
-		if openable && len(stackVM(stack)) > 0 {
-			vm.open = func() { s.open(view{page: pageVM, vm: stackVM(stack)}) }
+		if in := stackVM(stack); len(in) > 0 && may.ReadVM(in).Open() {
+			vm.open = func() { s.open(view{page: pageVM, vm: in}) }
 		}
 
 		return card("", facts(
@@ -218,7 +228,7 @@ func stackFacts(s scope, now fluidui.Ref[workload.StackManifest], openable bool)
 }
 
 // stackContainers are the containers a stack has now.
-func stackContainers(s scope, parts fluidui.Ref[[]stackPart], vm fluidui.Ref[string], openable bool) fluidui.Element {
+func stackContainers(s scope, parts fluidui.Ref[[]stackPart], vm fluidui.Ref[string], may desktop.Abilities) fluidui.Element {
 	listing := table[stackPart]{
 		key:     func(p stackPart) string { return p.ID },
 		icon:    func(stackPart) lucide.Icon { return lucide.Box },
@@ -227,10 +237,9 @@ func stackContainers(s scope, parts fluidui.Ref[[]stackPart], vm fluidui.Ref[str
 		brief:   func(p stackPart) string { return p.Service },
 		fields:  []field[stackPart]{{title: "Service", text: func(p stackPart) string { return p.Service }}},
 		state:   func(p stackPart) (string, string) { return p.State, "" },
-	}
-
-	if openable {
-		listing.open = func(p stackPart) { s.open(view{page: pageContainer, vm: vm.Get(), id: p.ID}) }
+		open: func(p stackPart) func() {
+			return when(may.ReadContainer(p.ID).Open(), func() { s.open(view{page: pageContainer, vm: vm.Get(), id: p.ID}) })
+		},
 	}
 
 	return slot(s, fluidui.Computed(parts, func(all []stackPart) bool { return len(all) > 0 }), func(s scope, some bool) fluidui.Element {

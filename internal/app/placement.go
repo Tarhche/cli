@@ -1,8 +1,6 @@
 package app
 
 import (
-	"context"
-
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 
 	"github.com/Tarhche/cli/internal/workload"
@@ -36,13 +34,13 @@ func newPlacement(vm string) placement {
 // them, or by the name of a new one.
 func (p placement) element(s scope, refused fluidui.Ref[string]) fluidui.Element {
 	named := fluidui.Input().Placeholder("Its name, which the workload picks when it is left empty").BindValue(p.name)
-	if !s.session.access.Get().abilities.VMs.List {
+	if !s.session.access.Get().abilities.VMs.Of(false).Open() {
 		p.how.Set(placedNew)
 
 		return input("Runs in a new Docker VM", "", named, refused)
 	}
 
-	vms := read(s, 0, ask(s.app, func(ctx context.Context, c *workload.Client) ([]workload.VMManifest, error) { return c.DockerVMs(ctx) }))
+	vms := read(s, 0, vmsOf(s, false, true))
 
 	return input("Runs in", "", column(8,
 		choice(p.how, option{value: placedExisting, text: "A Docker VM of mine"}, option{value: placedNew, text: "A new Docker VM"}),
@@ -51,8 +49,8 @@ func (p placement) element(s scope, refused fluidui.Ref[string]) fluidui.Element
 				return named.Fluid().AccessibleName("Name of the new Docker VM")
 			}
 
-			return slot[reading[[]workload.VMManifest]](s, vms.state, func(_ scope, r reading[[]workload.VMManifest]) fluidui.Element {
-				options, placeholder := dockerVMOptions(r)
+			return slot[reading[[]workload.VMManifest]](s, vms.state, func(s scope, r reading[[]workload.VMManifest]) fluidui.Element {
+				options, placeholder := dockerVMOptions(s, r)
 
 				return picked(options, placeholder, p.vm).Fluid().AccessibleName("Docker VM")
 			})

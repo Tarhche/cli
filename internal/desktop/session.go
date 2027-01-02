@@ -77,11 +77,6 @@ type Status struct {
 	// ExpiresAt is when its access token runs out; it is renewed before.
 	ExpiresAt time.Time
 
-	// Permissions are every action its roles allow somewhere, as its access
-	// token says: a hint of what to offer, which follows the token as it is
-	// renewed.
-	Permissions []string
-
 	// User is whoever it is theirs, as their profile says, when it could be
 	// read.
 	User *User
@@ -239,7 +234,6 @@ func (s *Session) Status(ctx context.Context) (Status, error) {
 	status.Method = session.Method
 	status.Subject = session.Subject
 	status.ExpiresAt = session.ExpiresAt
-	status.Permissions = session.Permissions
 	status.User = user
 
 	return status, nil
@@ -249,16 +243,39 @@ func (s *Session) Status(ctx context.Context) (Status, error) {
 // may take somewhere, as the access token its requests are signed with
 // says: renewed first when it is about to run out, so that a role granted
 // or withdrawn since shows once it is. Nothing but that renewal asks the
-// estate anything, so the app reads it as often as it likes, where
-// reading the status would read the profile, which the estate audits; a
-// session gone fails it as it fails a request.
+// estate anything, so the app reads it as often as it likes, where Access
+// asks it what its roles say; a session gone fails it as it fails a
+// request.
 func (s *Session) Permissions(ctx context.Context) ([]string, error) {
-	granted, err := s.workspace.Granted(ctx)
+	may, err := s.workspace.Access(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return append([]string{}, granted...), nil
+	return append([]string{}, may.Granted...), nil
+}
+
+// Access is what the session of the context the app talks to may do: what
+// its access token says its roles allow somewhere, and what those say
+// themselves, each of its roles in every language, which the API decides
+// every request by. What they say is left out when it could not be read, and
+// the token says alone; a session gone fails it as it fails a request.
+func (s *Session) Access(ctx context.Context) (access.Access, error) {
+	may, err := s.workspace.Access(ctx)
+	if err != nil {
+		return access.Access{}, err
+	}
+
+	client, err := s.workspace.Client(ctx)
+	if err != nil {
+		return access.Access{}, err
+	}
+
+	if may.Statements, err = access.StatementsOf(ctx, client); err != nil && FailureOf(err).LoggedOut {
+		return access.Access{}, err
+	}
+
+	return may, nil
 }
 
 // signOutBlocked signs out of the context the app talks to, whose account

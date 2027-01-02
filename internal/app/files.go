@@ -170,7 +170,7 @@ func (e *explorer) row(s scope, dir string, entry transfer.Entry) fluidui.Elemen
 		size = sizeText(entry.Size)
 	}
 
-	named := []fluidui.Element{body(entry.Name).Truncate().MinWidth(fluidui.Px(0))}
+	named := []fluidui.Element{asWritten(body(entry.Name)).Truncate().MinWidth(fluidui.Px(0))}
 	if entry.Link {
 		named = append(named, tag("link", fluidui.ToneMuted))
 	}
@@ -216,7 +216,7 @@ func (e *explorer) foot() fluidui.Element {
 		}
 
 		return row(8,
-			body(chosen).FontSize(13).Weight(500).Truncate().Grow(1).MinWidth(fluidui.Px(0)),
+			asWritten(body(chosen)).FontSize(13).Weight(500).Truncate().Grow(1).MinWidth(fluidui.Px(0)),
 			button("Save to this device…", lucide.Download, fluidui.Outline, func() {
 				at := slices.IndexFunc(e.entries(), func(entry transfer.Entry) bool { return entry.Name == chosen })
 				if at >= 0 {

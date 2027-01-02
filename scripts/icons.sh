@@ -31,6 +31,12 @@ rsvg-convert -w 2048 -h 2048 build/icon.svg -o "$work/logo.png"
 "$magick" -size 1024x1024 xc:white "$work/mark.png" -gravity center -composite \
 	-alpha remove -alpha off -depth 8 -strip build/phone.png
 
+# Android cuts one of two layers, and moves them apart: the logo, within the
+# middle two thirds it always shows, and the white behind it
+# (mipmap-anydpi-v26/ic_launcher.xml).
+"$magick" "$work/logo.png" -trim +repage -resize 180x180 -background none \
+	-gravity center -extent 432x432 -strip build/android/res/mipmap-xxxhdpi/ic_launcher_foreground.png
+
 # A tray holds a glyph, cropped to the logo and squared: black on a light tray
 # and as macOS's template, which it tints, and white on a dark one.
 tray() {

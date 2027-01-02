@@ -58,7 +58,7 @@ func (s *Streams) Open(ctx context.Context, cli *command.Cli, request TerminalRe
 // open opens a terminal as Open does, a stream's refusal as the ingress
 // answered it.
 func (s *Streams) open(ctx context.Context, cli *command.Cli, request TerminalRequest) (Terminal, error) {
-	dialer, resolver, err := reachOf(ctx, cli)
+	dialer, resolver, err := reachOf(ctx, cli, request.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +116,7 @@ func (s *Streams) Forward(ctx context.Context, cli *command.Cli, request Forward
 // forward forwards a port as Forward does, a stream's refusal as the
 // ingress answered it.
 func (s *Streams) forward(ctx context.Context, cli *command.Cli, request ForwardRequest) (PortForward, error) {
-	dialer, resolver, err := reachOf(ctx, cli)
+	dialer, resolver, err := reachOf(ctx, cli, request.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -208,10 +208,13 @@ func (s *Streams) CopyOut(ctx context.Context, cli *command.Cli, request CopyReq
 	return err
 }
 
-// reachOf is what reaches into the workloads of the context cli talks to:
-// the streams of its ingress, and what its references name.
-func reachOf(ctx context.Context, cli *command.Cli) (*stream.Dialer, workload.Resolver, error) {
-	dialer, err := reach.Dialer(cli, stream.WithExplainer(access.NewStreamExplainer(workload.Mine)))
+// reachOf is what reaches into target in the context cli talks to: the
+// streams of its ingress, and what its references name, among one's own or
+// everybody's.
+func reachOf(ctx context.Context, cli *command.Cli, target Target) (*stream.Dialer, workload.Resolver, error) {
+	audience := target.Way.audience()
+
+	dialer, err := reach.Dialer(cli, stream.WithExplainer(access.NewStreamExplainer(audience)))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -221,12 +224,12 @@ func reachOf(ctx context.Context, cli *command.Cli) (*stream.Dialer, workload.Re
 		return nil, nil, err
 	}
 
-	return dialer, workload.NewResolver(client), nil
+	return dialer, workload.NewClient(client, audience).Resolver(), nil
 }
 
 // filesOf are the files of a VM, or of a container in its Docker VM.
 func filesOf(ctx context.Context, cli *command.Cli, target Target) (transfer.Remote, error) {
-	dialer, resolver, err := reachOf(ctx, cli)
+	dialer, resolver, err := reachOf(ctx, cli, target)
 	if err != nil {
 		return nil, err
 	}

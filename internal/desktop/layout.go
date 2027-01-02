@@ -74,8 +74,8 @@ func newOf(d resource.Definition, creates bool, sites sites) ResourceNew {
 
 // linksOf are the links of d, each offered in those of the audiences the
 // session may list that it is offered to, where the session is allowed what
-// it requires, and only where sites reach it.
-func linksOf(d resource.Definition, audiences []string, granted access.Granted, sites sites) []ResourceLink {
+// it requires, of some thing at least, and only where sites reach it.
+func linksOf(d resource.Definition, audiences []string, may access.Access, sites sites) []ResourceLink {
 	links := make([]ResourceLink, len(d.App.Links))
 
 	for i, link := range d.App.Links {
@@ -84,7 +84,7 @@ func linksOf(d resource.Definition, audiences []string, granted access.Granted, 
 		for _, audience := range audiences {
 			everyone := audience == string(resource.AudienceEveryone)
 
-			if sites.reaches(link.Site) && link.OfferedTo(resource.Audience(audience)) && routesOf(d, everyone, granted).allows(link.Requires) {
+			if sites.reaches(link.Site) && link.OfferedTo(resource.Audience(audience)) && routesOf(d, everyone, may).allows(link.Requires) && permitsSome(link.Permit, may) {
 				offered = append(offered, audience)
 			}
 		}
@@ -116,31 +116,39 @@ func withPagesListed(described []ResourceDefinition) []ResourceDefinition {
 }
 
 // layout is how the rows of a listing of one audience of a resource are laid
-// out: its cells, where its links lead, which of its actions are offered,
-// and which rows are not deleted.
+// out for a session: its cells, where its links lead, which of its actions
+// are offered, and which rows are not deleted.
 type layout struct {
+	d        resource.Definition
+	everyone bool
+	may      access.Access
+
 	cells     []cell
 	links     []rowLink
 	actions   []rowAction
 	protected *cell
 }
 
-// rowLink is where a link leads for a row.
+// rowLink is where a link leads for a row the session may do what it
+// requires with, and holds what it takes on what that is of.
 type rowLink struct {
-	name string
-	site resource.Site
-	path cell
+	name     string
+	site     resource.Site
+	path     cell
+	requires []operation
+	permit   *resource.Permit
 }
 
 // rowAction is an action of one thing, offered for the rows when holds.
 type rowAction struct {
-	name string
-	when *cell
+	action resource.Action
+	when   *cell
 }
 
-// layoutOf is how the rows of a listing of d's audience are laid out.
-func layoutOf(d resource.Definition, audience resource.Audience) (layout, error) {
-	var l layout
+// layoutOf is how the rows of a listing of d are laid out, one's own things
+// or everybody's, for a session that may do what may says.
+func layoutOf(d resource.Definition, everyone bool, may access.Access) (layout, error) {
+	l := layout{d: d, everyone: everyone, may: may}
 
 	for format := range strings.SplitSeq(table(d), "\t") {
 		parsed, err := parse(format)
@@ -152,7 +160,7 @@ func layoutOf(d resource.Definition, audience resource.Audience) (layout, error)
 	}
 
 	for _, link := range d.App.Links {
-		if !link.OfferedTo(audience) {
+		if !link.OfferedTo(audienceOf(everyone)) {
 			continue
 		}
 
@@ -161,11 +169,11 @@ func layoutOf(d resource.Definition, audience resource.Audience) (layout, error)
 			return layout{}, err
 		}
 
-		l.links = append(l.links, rowLink{name: link.Name, site: link.Site, path: *path})
+		l.links = append(l.links, rowLink{name: link.Name, site: link.Site, path: *path, requires: link.Requires, permit: link.Permit})
 	}
 
 	for _, a := range d.Actions {
-		if len(a.Title) == 0 || !keyed(d, a) {
+		if len(a.Title) == 0 || !keyed(d, a) || a.Mine == everyone {
 			continue
 		}
 
@@ -174,7 +182,7 @@ func layoutOf(d resource.Definition, audience resource.Audience) (layout, error)
 			return layout{}, err
 		}
 
-		l.actions = append(l.actions, rowAction{name: a.Name, when: when})
+		l.actions = append(l.actions, rowAction{action: a, when: when})
 	}
 
 	protected, err := parseOptional(d.App.Protected)
@@ -187,12 +195,32 @@ func layoutOf(d resource.Definition, audience resource.Audience) (layout, error)
 	return l, nil
 }
 
+// asks reports whether the session may ask op of a row of key: on the record
+// its route is decided on, which the row names as its route does.
+func (l layout) asks(op operation, key []string, row any) bool {
+	path := routeOf(l.d, op, l.everyone)
+
+	return len(path) > 0 && l.allows(methods[op], path, key, row)
+}
+
+// allows reports whether the session may ask method of path, as it is of a
+// row of key.
+func (l layout) allows(method, path string, key []string, row any) bool {
+	if len(key) == len(l.d.Key) {
+		path = l.d.Path(path, key)
+	}
+
+	said, _ := row.(map[string]any)
+
+	return l.may.Allows(method, path, said)
+}
+
 // row is a row of a listing as it is laid out: its key, which a row that
 // says none has none of, its cells, and itself, which, read from JSON, is
-// always written as JSON again; where its links lead on sites, which of
-// its actions are offered, and whether it is deleted.
-func (l layout) row(d resource.Definition, sites sites, row any) (Row, error) {
-	key, err := d.KeyOf(row)
+// always written as JSON again; where its links lead on sites, which of its
+// actions are offered, and whether it can be deleted.
+func (l layout) row(sites sites, row any) (Row, error) {
+	key, err := l.d.KeyOf(row)
 	if err != nil {
 		key = []string{}
 	}
@@ -212,9 +240,15 @@ func (l layout) row(d resource.Definition, sites sites, row any) (Row, error) {
 			return Row{}, err
 		}
 
-		if path = strings.TrimSpace(path); len(path) > 0 && sites.reaches(link.site) {
+		followed := permits(link.permit, l.may, row) && !slices.ContainsFunc(link.requires, func(op operation) bool { return !l.asks(op, key, row) })
+
+		if path = strings.TrimSpace(path); followed && len(path) > 0 && sites.reaches(link.site) {
 			laidOut.Links[link.name] = sites.address(link.site, path)
 		}
+	}
+
+	if len(key) == 0 {
+		return laidOut, nil
 	}
 
 	for _, a := range l.actions {
@@ -223,16 +257,23 @@ func (l layout) row(d resource.Definition, sites sites, row any) (Row, error) {
 			return Row{}, err
 		}
 
-		if offered && !slices.Contains(laidOut.Actions, a.name) {
-			laidOut.Actions = append(laidOut.Actions, a.name)
+		if offered && l.allows(methodOf(a.action), a.action.Path, key, row) && permits(a.action.Permit, l.may, row) {
+			laidOut.Actions = append(laidOut.Actions, a.action.Name)
 		}
 	}
 
+	protected := false
+
 	if l.protected != nil {
-		if laidOut.Protected, err = l.protected.holds(row); err != nil {
+		if protected, err = l.protected.holds(row); err != nil {
 			return Row{}, err
 		}
 	}
+
+	// What only everybody's route deletes is deleted in their listing, by
+	// whoever looks after them all.
+	served := len(l.d.PathsOf(audienceOf(l.everyone)).Delete) > 0
+	laidOut.Deletable = served && !protected && l.asks(operationDelete, key, row)
 
 	return laidOut, nil
 }

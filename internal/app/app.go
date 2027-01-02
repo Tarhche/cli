@@ -41,14 +41,15 @@ type host interface {
 	CanDragOut() bool
 	DragOut(item dragout.Item)
 
-	// Handheld says whether it is a phone or a tablet, where the app is not
-	// what upgrades itself, and a keyboard is there for a field alone.
+	// Handheld says whether it is a phone or a tablet, where a keyboard is
+	// there for a field alone.
 	Handheld() bool
 }
 
 // services are what the window shows and asks of the estate.
 type services struct {
 	sessions  *desktop.Session
+	overviews *desktop.Overviews
 	resources *desktop.Resources
 	workloads *desktop.Workloads
 	terminals *desktop.Terminals
@@ -70,6 +71,7 @@ type app struct {
 	session   *session
 	places    *trail
 	transfers *transfers
+	releases  *releases
 	toaster   *fluidui.Toaster
 
 	// width is how wide the window is, and wide says it has room for the
@@ -107,14 +109,16 @@ func newApp(ctx context.Context, services services, host host) *app {
 
 	a.session = newSession(a)
 	a.transfers = newTransfers(a)
+	a.releases = newReleases(a)
 
 	return a
 }
 
-// content is the window before anything was read: where the rest is put.
+// content is the window before anything was read: where the rest is put,
+// under what it is told of, which is drawn last.
 func (a *app) content() fluidui.Element {
 	return fluidui.FlexColumn(
-		fluidui.NewToaster(fluidui.ToasterOptions{Position: fluidui.ToastBottomRight, MaxVisible: 4}).Into(&a.toaster),
+		fluidui.NewToaster(fluidui.ToasterOptions{Position: fluidui.ToastBottomRight, MaxVisible: 4}).Into(&a.toaster).Order(1),
 	).ID(rootID).Fill().Background(fluidui.Solid(fluidui.ColorBackground)).
 		WithBeforeLayout(func(ui *fluidui.UI, _ *fluidui.Widget) {
 			if width := ui.Viewport.W; width > 0 {
@@ -135,6 +139,7 @@ func (a *app) start(ui *fluidui.UI) {
 	})
 
 	go a.session.follow(a.ctx)
+	go a.releases.follow(a.ctx)
 }
 
 // staged is what the whole window shows at a stage of the session.

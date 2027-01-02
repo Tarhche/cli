@@ -14,7 +14,6 @@ import (
 	"github.com/Tarhche/cli/internal/desktop"
 	"github.com/Tarhche/cli/internal/upgrade"
 	upgrademock "github.com/Tarhche/cli/internal/upgrade/mock"
-	"github.com/Tarhche/cli/internal/version"
 )
 
 func TestUpdates(t *testing.T) {
@@ -45,7 +44,7 @@ func TestUpdates(t *testing.T) {
 		upgrader := &upgrademock.Upgrader{}
 		t.Cleanup(func() { upgrader.AssertExpectations(t) })
 
-		return desktop.NewUpdates(upgrader, func() {}), upgrader
+		return desktop.NewUpdates(upgrader, nil, func() {}), upgrader
 	}
 
 	// unheard is an upgrade whose progress nobody asks of.
@@ -56,12 +55,17 @@ func TestUpdates(t *testing.T) {
 		upgrader.On("Target").Return("/home/sarah/bin/tarhche", nil).Once()
 	}
 
-	t.Run("Version is the version running", func(t *testing.T) {
+	t.Run("Version is the version running, which a release is or a build of one's own", func(t *testing.T) {
 		t.Parallel()
 
-		updates, _ := newUpdates(t)
+		updates, upgrader := newUpdates(t)
+		upgrader.On("Current").Return("0.1.0").Twice()
+		assert.Equal(t, "0.1.0", updates.Version())
+		assert.True(t, updates.Released())
 
-		assert.Equal(t, version.Version, updates.Version())
+		updates, upgrader = newUpdates(t)
+		upgrader.On("Current").Return("dev").Once()
+		assert.False(t, updates.Released())
 	})
 
 	t.Run("Check says a newer release, and what upgrading to it replaces", func(t *testing.T) {
@@ -152,6 +156,20 @@ func TestUpdates(t *testing.T) {
 		assert.Equal(t, desktop.Upgraded{Version: "0.2.0", Path: "/home/sarah/bin/tarhche"}, upgraded)
 
 		assert.Equal(t, []desktop.UpdateProgress{{Done: 0, Total: 1000}, {Done: 500, Total: 1000}, {Done: 1000, Total: 1000}}, told)
+	})
+
+	t.Run("Upgrade leaves nothing to restart into where the system installs it", func(t *testing.T) {
+		t.Parallel()
+
+		updates, upgrader := newUpdates(t)
+		upgrader.On("Release", testify.Anything, "0.2.0").Return(newer, nil).Once()
+		upgrader.On("Install", testify.Anything, newer, testify.Anything).Return(upgrade.Installation{Version: "0.2.0", Handed: true}, nil).Once()
+
+		upgraded, err := updates.Upgrade(context.Background(), "0.2.0", unheard)
+
+		require.NoError(t, err)
+		assert.Equal(t, desktop.Upgraded{Version: "0.2.0", Handed: true}, upgraded)
+		assert.ErrorIs(t, updates.Restart(), desktop.ErrNothingInstalled)
 	})
 
 	t.Run("Upgrade tells how much arrived by the mebibyte while how much there is is not known", func(t *testing.T) {

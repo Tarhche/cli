@@ -29,17 +29,17 @@ func TestRestartCommand(t *testing.T) {
 		command   string
 		args      []string
 	}{
-		{name: "an app bundle on macOS is opened as an app", goos: "darwin", installed: bundle, command: "open", args: []string{"-n", "/Applications/Tarhche.app", "--args", "--desktop"}},
-		{name: "a binary on macOS is started with --desktop", goos: "darwin", installed: binary, command: "/usr/local/bin/tarhche", args: []string{"--desktop"}},
-		{name: "a binary on Linux is started with --desktop", goos: "linux", installed: binary, command: "/usr/local/bin/tarhche", args: []string{"--desktop"}},
-		{name: "a binary on Windows is started with --desktop", goos: "windows", installed: exe, command: `C:\Tools\tarhche.exe`, args: []string{"--desktop"}},
+		{name: "an app bundle on macOS is opened as an app", goos: "darwin", installed: bundle, command: "open", args: []string{"-n", "/Applications/Tarhche.app", "--args", "--desktop", "--context=local"}},
+		{name: "a binary on macOS is started with --desktop", goos: "darwin", installed: binary, command: "/usr/local/bin/tarhche", args: []string{"--desktop", "--context=local"}},
+		{name: "a binary on Linux is started with --desktop", goos: "linux", installed: binary, command: "/usr/local/bin/tarhche", args: []string{"--desktop", "--context=local"}},
+		{name: "a binary on Windows is started with --desktop", goos: "windows", installed: exe, command: `C:\Tools\tarhche.exe`, args: []string{"--desktop", "--context=local"}},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			command, args := restartCommand(c.goos, c.installed)
+			command, args := restartCommand(c.goos, c.installed, []string{"--context=local"})
 
 			assert.Equal(t, c.command, command)
 			assert.Equal(t, c.args, args)
@@ -70,7 +70,7 @@ func TestUpdatesRestart(t *testing.T) {
 		starts := make(chan started, 1)
 		quits := make(chan struct{}, 1)
 
-		updates := NewUpdates(upgrader, func() { quits <- struct{}{} })
+		updates := NewUpdates(upgrader, func() []string { return []string{"--config=/home/sarah/conf"} }, func() { quits <- struct{}{} })
 		updates.goos = "darwin"
 		updates.start = func(name string, args ...string) error {
 			starts <- started{name: name, args: slices.Clone(args)}
@@ -84,14 +84,14 @@ func TestUpdatesRestart(t *testing.T) {
 		return updates, starts, quits
 	}
 
-	t.Run("it starts what was installed, and quits", func(t *testing.T) {
+	t.Run("it starts what was installed on what the app is on, and quits", func(t *testing.T) {
 		t.Parallel()
 
 		updates, starts, quits := newUpdates(t, nil)
 
 		require.NoError(t, updates.Restart())
 
-		assert.Equal(t, started{name: "open", args: []string{"-n", "/Applications/Tarhche.app", "--args", "--desktop"}}, <-starts)
+		assert.Equal(t, started{name: "open", args: []string{"-n", "/Applications/Tarhche.app", "--args", "--desktop", "--config=/home/sarah/conf"}}, <-starts)
 		<-quits
 	})
 
@@ -127,7 +127,7 @@ func TestUpdatesExplained(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			updates := NewUpdates(&upgrademock.Upgrader{}, func() {})
+			updates := NewUpdates(&upgrademock.Upgrader{}, nil, func() {})
 			updates.goos = c.goos
 
 			err := updates.explained(c.failed)
@@ -142,6 +142,6 @@ func TestUpdatesExplained(t *testing.T) {
 
 		broken := errors.New("the archive is broken")
 
-		assert.Equal(t, broken, NewUpdates(&upgrademock.Upgrader{}, func() {}).explained(broken))
+		assert.Equal(t, broken, NewUpdates(&upgrademock.Upgrader{}, nil, func() {}).explained(broken))
 	})
 }

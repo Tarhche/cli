@@ -7,11 +7,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/lucide"
 
+	accesspkg "github.com/Tarhche/cli/internal/access"
 	"github.com/Tarhche/cli/internal/desktop"
 )
 
 // The pages of the app.
 const (
+	pageOverview     = "overview"
 	pageContainers   = "containers"
 	pageContainer    = "container"
 	pageRunContainer = "run-container"
@@ -53,8 +55,8 @@ type view struct {
 	vm string
 	id string
 
-	// name is the resource a listing is of, audience whose, and filters what
-	// narrows it.
+	// name is the resource a listing is of, audience whose any listing is, and
+	// filters what narrows it.
 	name     string
 	audience string
 	filters  map[string]string
@@ -87,9 +89,10 @@ func resourcePlace(name string) string {
 	return pageResource + ":" + name
 }
 
-// access is what the session may see and do, as its permissions say: a hint
-// of what to offer, as the estate decides every request.
+// access is what the session may see and do, as its roles say: what to
+// offer, as the estate decides every request.
 type access struct {
+	may         accesspkg.Access
 	definitions []desktop.ResourceDefinition
 	abilities   desktop.Abilities
 }
@@ -105,42 +108,41 @@ func (a access) definition(name string) (desktop.ResourceDefinition, bool) {
 	return desktop.ResourceDefinition{}, false
 }
 
-// allows reports whether the session may see a view: a page it may list,
-// one it may read, or a form it may send.
+// allows reports whether the session may see a view: where the app starts,
+// which every one may, a page it may list, one it may read, or a form it may
+// send.
 func (a access) allows(v view) bool {
 	may := a.abilities
 
 	switch v.page {
+	case pageOverview:
+		return true
 	case pageContainers:
-		return may.Containers.List
+		return may.Containers.Any()
 	case pageVMs:
-		return may.VMs.List
-	case pageImages:
-		return may.Images.List
-	case pageVolumes:
-		return may.Volumes.List
-	case pageNetworks:
-		return may.Networks.List
+		return may.VMs.Any()
+	case pageImages, pageVolumes, pageNetworks:
+		return may.Held.Any()
 	case pageStacks:
-		return may.Stacks.List
+		return may.Stacks.Any()
 	case pageSnapshots:
-		return may.Snapshots.List
+		return may.Snapshots.Any()
 	case pageForwards:
-		return may.VMs.Forward && may.VMs.List || may.Containers.Exec && may.Containers.List
+		return len(forwardKinds(may)) > 0
 	case pageFiles:
 		return may.Files.Any()
 	case pageContainer:
-		return may.Containers.Show
+		return may.ReadContainer(v.id).Open()
 	case pageRunContainer:
-		return may.Containers.Create
+		return may.RunContainer
 	case pageVM:
-		return may.VMs.Show
+		return may.ReadVM(v.vm).Open()
 	case pageCreateVM:
-		return may.VMs.Create || may.Snapshots.List && may.Snapshots.Restore
+		return may.CreateVM || may.RestoreSnapshots
 	case pageStack:
-		return may.Stacks.Show
+		return may.ReadStack(v.id).Open()
 	case pageDeployStack:
-		return may.Stacks.Create
+		return may.DeployStack
 	case pageResource:
 		d, known := a.definition(v.name)
 
@@ -162,7 +164,7 @@ type place struct {
 	view  view
 }
 
-// section is a part of the navigation, under a title.
+// section is a part of the navigation, under a title when it has one.
 type section struct {
 	title  string
 	places []place
@@ -204,11 +206,11 @@ var resourceIcons = map[string]lucide.Icon{
 	"license":          lucide.Award,
 }
 
-// sections are the parts of the navigation the session may see: the
-// workload's, then one of each section the resources name, in the order
-// they are first named.
+// sections are the parts of the navigation the session may see: where the
+// app starts, the workload's, then one of each section the resources name,
+// in the order they are first named.
 func (a access) sections() []section {
-	var sections []section
+	sections := []section{{places: []place{{title: "Dashboard", icon: lucide.LayoutDashboard, view: home}}}}
 
 	offer := func(title string, p place) {
 		if !a.allows(p.view) {
@@ -250,17 +252,6 @@ func (a access) sections() []section {
 	return sections
 }
 
-// home is where the app starts for the session: the first place the
-// navigation offers it, if it offers any.
-func (a access) home() (view, bool) {
-	sections := a.sections()
-	if len(sections) == 0 {
-		return view{}, false
-	}
-
-	return sections[0].places[0].view, true
-}
-
 // trail are the views gone through, the one shown last.
 type trail struct {
 	gone []view
@@ -282,7 +273,7 @@ func (h *trail) open(v view) {
 }
 
 // back goes to the view before, or home when there is none.
-func (h *trail) back(home view) {
+func (h *trail) back() {
 	if len(h.gone) > 1 {
 		h.gone = h.gone[:len(h.gone)-1]
 	} else {

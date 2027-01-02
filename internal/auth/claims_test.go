@@ -28,6 +28,8 @@ func TestClaimsOf(t *testing.T) {
 		assert.Equal(t, []string{"pages.index", "self.workload.vms.index"}, claimsOf(allowed).Permissions)
 		assert.Equal(t, []string{"pages.index", "self.workload.vms.index"}, PermissionsOf(allowed))
 		assert.Empty(t, PermissionsOf("not a token"))
+		assert.Equal(t, "user-1", SubjectOf(allowed))
+		assert.Empty(t, SubjectOf("not a token"))
 	})
 
 	t.Run("a payload with its padding is read too", func(t *testing.T) {

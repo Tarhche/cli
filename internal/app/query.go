@@ -117,10 +117,7 @@ func (q *query[T]) settle(value T, err error) {
 
 // reload reads it again now.
 func (q *query[T]) reload() {
-	select {
-	case q.again <- struct{}{}:
-	default:
-	}
+	signal(q.again)
 }
 
 // value is what was read last, the zero value until something was.

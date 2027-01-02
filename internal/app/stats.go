@@ -7,6 +7,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 
+	"github.com/Tarhche/cli/internal/desktop"
 	"github.com/Tarhche/cli/internal/workload"
 )
 
@@ -74,9 +75,9 @@ func ofText(used, limit uint64) string {
 
 // vmStats is what a VM uses now, as its node last sampled it, and over the
 // last hour.
-func vmStats(s scope, active fluidui.Ref[bool], now fluidui.Ref[workload.VMManifest]) fluidui.Element {
+func vmStats(s scope, active fluidui.Ref[bool], now fluidui.Ref[workload.VMManifest], way desktop.Way) fluidui.Element {
 	uuid := now.Get().Metadata.UUID
-	usage := readWhile(s, historyPoll, active, ask(s.app, func(ctx context.Context, c *workload.Client) (workload.Usage, error) {
+	usage := readWhile(s, historyPoll, active, ask(s.app, way, func(ctx context.Context, c *workload.Client) (workload.Usage, error) {
 		return c.VMUsage(ctx, uuid, workload.Span{})
 	}))
 
@@ -99,11 +100,11 @@ func vmStats(s scope, active fluidui.Ref[bool], now fluidui.Ref[workload.VMManif
 }
 
 // containerStats is what a container uses now, and over the last hour.
-func containerStats(s scope, active fluidui.Ref[bool], vm, id string) fluidui.Element {
-	sample := readWhile(s, samplePoll, active, ask(s.app, func(ctx context.Context, c *workload.Client) (workload.ContainerStats, error) {
+func containerStats(s scope, active fluidui.Ref[bool], vm, id string, way desktop.Way) fluidui.Element {
+	sample := readWhile(s, samplePoll, active, ask(s.app, way, func(ctx context.Context, c *workload.Client) (workload.ContainerStats, error) {
 		return c.ContainerStats(ctx, vm, id)
 	}))
-	usage := readWhile(s, historyPoll, active, ask(s.app, func(ctx context.Context, c *workload.Client) (workload.Usage, error) {
+	usage := readWhile(s, historyPoll, active, ask(s.app, way, func(ctx context.Context, c *workload.Client) (workload.Usage, error) {
 		return c.ContainerUsage(ctx, vm, id, workload.Span{})
 	}))
 

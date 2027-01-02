@@ -267,17 +267,17 @@ func TestWorkspace(t *testing.T) {
 	t.Run("what its session may do is what its token says its roles allow", func(t *testing.T) {
 		t.Parallel()
 
-		granted, err := newWorkspaceGranting(t, nil, "pages.index", "self.workload.vms.exec").Granted(context.Background())
+		may, err := newWorkspaceGranting(t, nil, "pages.index", "self.workload.vms.exec").Access(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, access.Granted{"pages.index", "self.workload.vms.exec"}, granted)
+		assert.Equal(t, access.Access{Subject: "u-1", Granted: access.Granted{"pages.index", "self.workload.vms.exec"}}, may)
 	})
 
 	t.Run("a session that cannot be had may do nothing", func(t *testing.T) {
 		t.Parallel()
 
-		_, sessionErr := workspaceFailing(t, nil, auth.ErrNotLoggedIn).Granted(context.Background())
-		_, configErr := brokenWorkspace(t).Granted(context.Background())
+		_, sessionErr := workspaceFailing(t, nil, auth.ErrNotLoggedIn).Access(context.Background())
+		_, configErr := brokenWorkspace(t).Access(context.Background())
 
 		assert.ErrorIs(t, sessionErr, auth.ErrNotLoggedIn)
 		assert.Error(t, configErr)

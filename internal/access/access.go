@@ -8,8 +8,9 @@
 // What a token says is a hint, as it is to the web dashboard: the API
 // decides every request by the roles as they are when it is made, though
 // the node holding a VM decides its streams by what the token says alone.
-// The desktop app offers only what the hint allows; a command is never
-// hidden, and says why it was refused when it is.
+// The app offers only what the roles' own statements allow, each on the
+// record it is asked of, and only what the hint allows while those cannot be
+// read; a command is never hidden, and says why it was refused when it is.
 package access
 
 import (
@@ -38,22 +39,29 @@ type Requirement struct {
 	// Permission is the permission it is asked under; empty for a route
 	// whoever is signed in may ask.
 	Permission string
+
+	// OnRecord says it is decided on one record, which Record is as the path
+	// names it, or Field is the field of the body that does. A path that
+	// holds its parameter in braces, as a pattern does, names none.
+	OnRecord bool
+	Record   string
+	Field    string
 }
 
 // route is a pattern of the API's, read for matching.
 type route struct {
-	segments   []string
-	literals   int
-	permission string
+	segments []string
+	literals int
+	asked    asked
 }
 
 // patterns are the routes by method.
 var patterns = indexed(routes)
 
-func indexed(table map[string]string) map[string][]route {
+func indexed(table map[string]asked) map[string][]route {
 	byMethod := make(map[string][]route)
 
-	for key, permission := range table {
+	for key, asked := range table {
 		method, path, _ := strings.Cut(key, " ")
 		segments := strings.Split(strings.Trim(path, "/"), "/")
 
@@ -64,7 +72,7 @@ func indexed(table map[string]string) map[string][]route {
 			}
 		}
 
-		byMethod[method] = append(byMethod[method], route{segments: segments, literals: literals, permission: permission})
+		byMethod[method] = append(byMethod[method], route{segments: segments, literals: literals, asked: asked})
 	}
 
 	return byMethod
@@ -90,7 +98,27 @@ func Required(method, path string) Requirement {
 		return Requirement{}
 	}
 
-	return Requirement{Known: true, Permission: best.permission}
+	return best.requirement(segments)
+}
+
+// requirement is what the route is asked under at a path of segments.
+func (r route) requirement(segments []string) Requirement {
+	required := Requirement{Known: true, Permission: r.asked.permission, OnRecord: len(r.asked.record) > 0}
+
+	if !required.OnRecord {
+		return required
+	}
+
+	at := slices.Index(r.segments, "{"+r.asked.record+"}")
+
+	switch {
+	case at < 0:
+		required.Field = r.asked.record
+	case !strings.HasPrefix(segments[at], "{"):
+		required.Record = segments[at]
+	}
+
+	return required
 }
 
 func matches(pattern, segments []string) bool {
@@ -127,15 +155,6 @@ func GrantedBy(token string) Granted {
 // Has reports whether the roles allow permission somewhere.
 func (g Granted) Has(permission string) bool {
 	return slices.Contains(g, permission)
-}
-
-// Allows reports whether the roles allow what a request for path is asked
-// under: a route nobody needs a session for, or one whoever is signed in may
-// ask, always.
-func (g Granted) Allows(method, path string) bool {
-	requirement := Required(method, path)
-
-	return len(requirement.Permission) == 0 || g.Has(requirement.Permission)
 }
 
 // DeniedError is a request the estate refused for the roles of whoever asked

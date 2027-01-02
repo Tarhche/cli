@@ -37,7 +37,7 @@ func (s scope) dialog(title, description string, build func(s scope, shut func()
 		content := s.newID("content")
 		shown := fluidui.Dialog(
 			fluidui.ScrollArea(column(16, build(inner, shut)...).Padding(2, 4, 2, 2).NoShrink()).ID(content).Fluid(),
-		).ID(id).Title(title).Description(description).ContentID(content).BindOpen(open)
+		).ID(id).Title(drawn(title)).Description(drawn(description)).ContentID(content).BindOpen(open)
 
 		s.check("opening a dialog", s.ui.AddTree(shown))
 

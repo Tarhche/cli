@@ -1,8 +1,9 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 #
 # What a v* tag releases (.github/workflows/release.yaml): a binary for every
-# platform, one for every Mac, archives and their checksums, the GitHub
-# release and the multi-platform image. CI checks this file and builds a
+# platform, one for every Mac, archives and their checksums, the Android
+# package that ANDROID_PACKAGE names when it does, the GitHub release and the
+# multi-platform image. CI checks this file and builds a
 # snapshot of it on every change; make release-check and make snapshot do
 # the same in the develop container.
 version: 2
@@ -105,6 +106,9 @@ checksum:
   name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
   extra_files:
     - glob: ./dist/app/tarhche_*_darwin_app.zip
+    - &android
+      glob: '{{ envOrDefault "ANDROID_PACKAGE" "" }}'
+      name_template: "{{ .ProjectName }}_{{ .Version }}_android_arm64.apk"
 
 changelog:
   use: github
@@ -129,6 +133,7 @@ release:
   prerelease: auto
   extra_files:
     - glob: ./dist/app/tarhche_*_darwin_app.zip
+    - *android
 
 # Built from the Dockerfile's release stage, which copies the image build's
 # binary for each platform; a prerelease is not the latest.

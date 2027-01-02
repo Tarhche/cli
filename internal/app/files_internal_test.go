@@ -22,7 +22,7 @@ import (
 func TestExplorer(t *testing.T) {
 	t.Parallel()
 
-	target := desktop.Target{VM: "v-1"}
+	target := desktop.Target{VM: "v-1", Way: desktop.OwnWay}
 	modified := time.Now().Add(-2 * time.Hour)
 
 	browse := func(t *testing.T) *viewer {

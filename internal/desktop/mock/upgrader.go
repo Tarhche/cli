@@ -16,6 +16,11 @@ type Upgrader struct {
 	testify.Mock
 }
 
+// Current is called as a test expects.
+func (m *Upgrader) Current() string {
+	return m.Called().String(0)
+}
+
 // Check is called as a test expects.
 func (m *Upgrader) Check(ctx context.Context) (upgrade.Check, error) {
 	args := m.Called(ctx)

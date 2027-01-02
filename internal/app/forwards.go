@@ -121,7 +121,7 @@ func forwardsTable(s scope, withTarget bool, reload func()) table[desktop.Forwar
 				}},
 			}
 		},
-		open: func(f desktop.Forward) { s.browse("http://" + f.Address) },
+		open: func(f desktop.Forward) func() { return func() { s.browse("http://" + f.Address) } },
 	}
 
 	if withTarget {
@@ -137,7 +137,7 @@ func forwardsTable(s scope, withTarget bool, reload func()) table[desktop.Forwar
 // portsPanel forwards a workload's ports to this device, and lists those
 // that are.
 func portsPanel(s scope, active fluidui.Ref[bool], target desktop.Target, ports []uint, hint string) fluidui.Element {
-	forwards := readForwards(s, active, func(f desktop.Forward) bool { return f.Target == target })
+	forwards := readForwards(s, active, func(f desktop.Forward) bool { return f.Target.Is(target) })
 	form := newPortForm(s, forwards.reload)
 
 	if len(ports) > 0 {
@@ -166,18 +166,19 @@ const (
 	forwardContainer = "container"
 )
 
-// forwardKinds are what the session may forward a port of: the VMs it
-// lists, a port one publishes under the forward permission and a Docker
-// VM's others under the exec one, and the containers it lists, under the
-// exec permission of their Docker VM, which relays them.
+// forwardKinds are what the session may forward a port of: one's own VMs, a
+// port one publishes under the forward permission and a Docker VM's others
+// under the exec one, and one's own containers, under the exec permission of
+// their Docker VM, which relays them. A port of somebody else's is forwarded
+// where it is shown.
 func forwardKinds(may desktop.Abilities) []string {
 	var kinds []string
 
-	if may.VMs.List && (may.VMs.Forward || may.VMs.Exec) {
+	if may.VMs.Of(false).Open() && (may.ForwardPorts || may.Exec) {
 		kinds = append(kinds, forwardVM)
 	}
 
-	if may.Containers.List && may.Containers.Exec {
+	if may.Containers.Mine && may.Exec {
 		kinds = append(kinds, forwardContainer)
 	}
 
@@ -192,11 +193,15 @@ type forwardable struct {
 	ports  []uint
 }
 
-// forwardables are the workloads of a kind a port may be forwarded of.
-func forwardables(a *app, kind string, may desktop.Abilities) func(ctx context.Context) ([]forwardable, error) {
+// forwardables are one's own workloads of a kind a port may be forwarded of.
+func forwardables(s scope, kind string) func(ctx context.Context) ([]forwardable, error) {
+	may := s.session.access.Get().abilities
+
 	if kind == forwardVM {
-		return ask(a, func(ctx context.Context, c *workload.Client) ([]forwardable, error) {
-			vms, err := c.VMs(ctx)
+		own := vmsOf(s, false, false)
+
+		return func(ctx context.Context) ([]forwardable, error) {
+			vms, err := own(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -204,12 +209,13 @@ func forwardables(a *app, kind string, may desktop.Abilities) func(ctx context.C
 			var all []forwardable
 
 			for _, vm := range vms {
-				if !may.VMs.Forward && !vm.Docker {
+				can := may.VM(vm, true)
+				if !can.Forward.Open() && (!vm.Docker || !can.Exec.Open()) {
 					continue
 				}
 
-				one := forwardable{key: vm.Metadata.UUID, name: vmName(vm), target: desktop.Target{VM: vm.Metadata.UUID}}
-				if may.VMs.Forward {
+				one := forwardable{key: vm.Metadata.UUID, name: vmName(vm), target: desktop.Target{VM: vm.Metadata.UUID, Way: may.ReadVM(vm.Metadata.UUID)}}
+				if can.Forward.Open() {
 					one.ports = vm.Spec.Ports
 				}
 
@@ -217,26 +223,33 @@ func forwardables(a *app, kind string, may desktop.Abilities) func(ctx context.C
 			}
 
 			return all, nil
-		})
+		}
 	}
 
-	return ask(a, func(ctx context.Context, c *workload.Client) ([]forwardable, error) {
+	return ask(s.app, desktop.OwnWay, func(ctx context.Context, c *workload.Client) ([]forwardable, error) {
 		containers, err := c.Containers(ctx, "")
 		if err != nil {
 			return nil, err
 		}
 
-		all := make([]forwardable, len(containers))
+		var all []forwardable
 
-		for i, container := range containers {
-			all[i] = forwardable{
-				key: container.VMUUID + "/" + containerID(container), name: containerName(container) + " in " + container.VMName,
-				target: desktop.Target{VM: container.VMUUID, Container: containerID(container)},
+		for _, container := range containers {
+			id := containerID(container)
+			if !may.Container(container.VMUUID, id, true).Exec.Open() {
+				continue
+			}
+
+			one := forwardable{
+				key: container.VMUUID + "/" + id, name: containerName(container) + " in " + container.VMName,
+				target: desktop.Target{VM: container.VMUUID, Container: id, Way: desktop.OwnWay},
 			}
 
 			for _, port := range container.Spec.Ports {
-				all[i].ports = append(all[i].ports, port.ContainerPort)
+				one.ports = append(one.ports, port.ContainerPort)
 			}
+
+			all = append(all, one)
 		}
 
 		return all, nil
@@ -286,7 +299,7 @@ func forwardForm(s scope, then func()) fluidui.Element {
 
 	parts = append(parts,
 		slot[string](s, kind, func(s scope, kind string) fluidui.Element {
-			all := read(s, 0, forwardables(s.app, kind, may))
+			all := read(s, 0, forwardables(s, kind))
 
 			return slot[reading[[]forwardable]](s, all.state, func(s scope, r reading[[]forwardable]) fluidui.Element {
 				known.Set(r.Value)

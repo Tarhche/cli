@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Tarhche/cli/internal/upgrade"
-	"github.com/Tarhche/cli/internal/version"
 )
 
 var (
@@ -23,9 +23,16 @@ var (
 	ErrNothingInstalled = errors.New("no newer version of tarhche was installed to restart into")
 )
 
+// released is the version of a release.
+var released = regexp.MustCompile(`^\d+\.\d+\.\d+`)
+
 // Upgrader is what the app looks for newer releases of tarhche with, and
 // installs one with in place of itself: an *upgrade.Upgrader.
 type Upgrader interface {
+	// Current is the version running: a release's, or dev for a build of
+	// one's own.
+	Current() string
+
 	// Check reads the latest release and whether it is newer than the
 	// version running.
 	Check(ctx context.Context) (upgrade.Check, error)
@@ -34,12 +41,13 @@ type Upgrader interface {
 	Release(ctx context.Context, version string) (upgrade.Release, error)
 
 	// Target is what installing a release replaces: the running binary, or
-	// the macOS app bundle it runs from; upgrade.ErrUnsupported in a build
-	// that cannot upgrade itself.
+	// the macOS app bundle it runs from, and nothing where the system installs
+	// it; upgrade.ErrUnsupported in a build that cannot upgrade itself.
 	Target() (string, error)
 
 	// Install puts what release holds for this platform in place of Target,
-	// telling progress how much of its download arrived.
+	// or hands it to the system, telling progress how much of its download
+	// arrived.
 	Install(ctx context.Context, release upgrade.Release, progress upgrade.Progress) (upgrade.Installation, error)
 }
 
@@ -73,7 +81,8 @@ type Update struct {
 	Latest Release
 
 	// Target is what upgrading replaces: the binary running, or the macOS
-	// app bundle it runs from.
+	// app bundle it runs from. There is none where the system installs the
+	// release, and asks first.
 	Target string
 
 	// Unsupported says why this build cannot upgrade itself, when it
@@ -87,6 +96,10 @@ type Upgraded struct {
 
 	// Path is what it replaced: the binary, or the macOS app bundle.
 	Path string
+
+	// Handed reports whether the system was asked to install it instead, which
+	// it does once the person who uses it agrees, and ends the app for it.
+	Handed bool
 }
 
 // Starter starts the program name with args apart from the app, which may
@@ -106,6 +119,7 @@ type UpdateProgress struct {
 // itself to it, and then restarts into the version it installed.
 type Updates struct {
 	upgrader Upgrader
+	flags    func() []string
 	quit     func()
 
 	start Starter
@@ -118,14 +132,21 @@ type Updates struct {
 }
 
 // NewUpdates is the update service over upgrader, which restarts the app
-// into what it installed by starting that and quitting with quit.
-func NewUpdates(upgrader Upgrader, quit func()) *Updates {
-	return &Updates{upgrader: upgrader, quit: quit, start: startDetached, goos: runtime.GOOS}
+// into what it installed by starting that, with what flags answers then, and
+// quitting with quit.
+func NewUpdates(upgrader Upgrader, flags func() []string, quit func()) *Updates {
+	return &Updates{upgrader: upgrader, flags: flags, quit: quit, start: startDetached, goos: runtime.GOOS}
 }
 
 // Version is the version of tarhche running.
 func (u *Updates) Version() string {
-	return version.Version
+	return u.upgrader.Current()
+}
+
+// Released reports whether the version running is a release, rather than a
+// build of one's own, which no release is newer or older than.
+func (u *Updates) Released() bool {
+	return released.MatchString(u.Version())
 }
 
 // Check looks for a release newer than the version running, and says what
@@ -174,6 +195,10 @@ func (u *Updates) Upgrade(ctx context.Context, version string, progress func(Upd
 		return Upgraded{}, u.explained(err)
 	}
 
+	if installed.Handed {
+		return Upgraded{Version: installed.Version, Handed: true}, nil
+	}
+
 	u.lock.Lock()
 	u.installed = &installed
 	u.lock.Unlock()
@@ -181,8 +206,8 @@ func (u *Updates) Upgrade(ctx context.Context, version string, progress func(Upd
 	return Upgraded{Version: installed.Version, Path: installed.Path}, nil
 }
 
-// Restart starts the version an upgrade installed as a desktop app, and
-// quits this one once it started.
+// Restart starts the version an upgrade installed as a desktop app, on what
+// this one is on, and quits this one once it started.
 func (u *Updates) Restart() error {
 	u.lock.Lock()
 	installed := u.installed
@@ -192,7 +217,7 @@ func (u *Updates) Restart() error {
 		return ErrNothingInstalled
 	}
 
-	name, args := restartCommand(u.goos, *installed)
+	name, args := restartCommand(u.goos, *installed, u.flags())
 	if err := u.start(name, args...); err != nil {
 		return fmt.Errorf("starting tarhche %s: %w", installed.Version, err)
 	}
@@ -289,13 +314,13 @@ func sameVersion(a, b string) bool {
 	return strings.TrimPrefix(a, "v") == strings.TrimPrefix(b, "v")
 }
 
-// restartCommand is what starts installed as a desktop app on goos: on
-// macOS its app bundle, through open as any app is opened, and its binary
-// with --desktop otherwise.
-func restartCommand(goos string, installed upgrade.Installation) (string, []string) {
+// restartCommand is what starts installed as a desktop app on goos, with
+// flags: on macOS its app bundle, through open as any app is opened, and its
+// binary with --desktop otherwise.
+func restartCommand(goos string, installed upgrade.Installation, flags []string) (string, []string) {
 	if goos == "darwin" && strings.HasSuffix(installed.Path, ".app") {
-		return "open", []string{"-n", installed.Path, "--args", "--desktop"}
+		return "open", append([]string{"-n", installed.Path, "--args", "--desktop"}, flags...)
 	}
 
-	return installed.Executable, []string{"--desktop"}
+	return installed.Executable, append([]string{"--desktop"}, flags...)
 }

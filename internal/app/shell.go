@@ -25,9 +25,7 @@ const (
 // over it, and the page it is on, as far as the session may see them.
 func shell(s scope) fluidui.Element {
 	if len(s.places.gone) == 0 {
-		if home, known := s.session.access.Get().home(); known {
-			s.places.open(home)
-		}
+		s.places.open(home)
 	}
 
 	narrow := fluidui.Computed[bool, bool](s.wide, func(wide bool) bool { return !wide })
@@ -82,16 +80,18 @@ func outlet(s scope) fluidui.Element {
 // page is what a view shows, when the session may see it.
 func page(s scope, may access, v view) fluidui.Element {
 	if !may.allows(v) {
-		return notAllowed(s, may)
+		return notAllowed(s)
 	}
 
 	switch v.page {
+	case pageOverview:
+		return overviewPage(s)
 	case pageContainers:
-		return containersPage(s)
+		return containersPage(s, v)
 	case pageContainer:
 		return containerPage(s, v.vm, v.id)
 	case pageVMs:
-		return vmsPage(s)
+		return vmsPage(s, v)
 	case pageVM:
 		return vmPage(s, v.vm)
 	case pageCreateVM:
@@ -110,34 +110,29 @@ func page(s scope, may access, v view) fluidui.Element {
 
 		return resourcePage(s, d, v)
 	case pageImages:
-		return imagesPage(s)
+		return imagesPage(s, v)
 	case pageVolumes:
-		return volumesPage(s)
+		return volumesPage(s, v)
 	case pageNetworks:
-		return networksPage(s)
+		return networksPage(s, v)
 	case pageStacks:
-		return stacksPage(s)
+		return stacksPage(s, v)
 	case pageStack:
 		return stackPage(s, v.id)
 	case pageSnapshots:
-		return snapshotsPage(s)
+		return snapshotsPage(s, v)
 	case pageForwards:
 		return forwardsPage(s)
 	default:
-		return notAllowed(s, may)
+		return notAllowed(s)
 	}
 }
 
 // notAllowed is where the session may not go, or may go no more since its
-// roles changed: the first of what they allow is a press away.
-func notAllowed(s scope, may access) fluidui.Element {
-	home, known := may.home()
-	if !known {
-		return nothing(lucide.Lock, "Your roles let you see nothing here yet", "Ask an administrator for a role, and what it allows appears here as your session is renewed.")
-	}
-
+// roles changed: where the app starts is a press away.
+func notAllowed(s scope) fluidui.Element {
 	return nothing(lucide.Lock, "Your roles do not let you see this", "What they allow is in the navigation.",
-		button("Go to what you may see", noIcon, fluidui.Outline, func() { s.places.open(home) }))
+		button("Go to the dashboard", noIcon, fluidui.Outline, func() { s.places.open(home) }))
 }
 
 // header is a page's title, what it is about, and what it offers to do.
@@ -189,8 +184,7 @@ func (a *app) goneBack() {
 
 // goBack goes back to the view before, or where the app starts.
 func (a *app) goBack() {
-	home, _ := a.session.access.Get().home()
-	a.places.back(home)
+	a.places.back()
 }
 
 // navigation is everywhere the session may go, which context that is in,
@@ -205,7 +199,10 @@ func navigation(s scope, over bool) fluidui.Element {
 				top = 4
 			}
 
-			rows = append(rows, fluidui.Text(strings.ToUpper(part.title)).FontSize(11).Weight(600).Muted().Padding(top, 10, 6, 10).NoShrink())
+			if len(part.title) > 0 {
+				rows = append(rows, fluidui.Text(strings.ToUpper(part.title)).FontSize(11).Weight(600).Muted().Padding(top, 10, 6, 10).NoShrink())
+			}
+
 			for _, p := range part.places {
 				rows = append(rows, placeRow(s, p))
 			}
@@ -228,7 +225,7 @@ func navigation(s scope, over bool) fluidui.Element {
 
 	return fluidui.NewFlex(filling(), brand, places,
 		fluidui.NewSeparator().Fluid().NoShrink(),
-		column(4, contextMenu(s), accountMenu(s, true)).NoShrink().Padding(10),
+		column(4, s.releases.offered(s), contextMenu(s), accountMenu(s, true)).NoShrink().Padding(10),
 	).Height(fluidui.Percent(100))
 }
 
@@ -277,7 +274,7 @@ func unselected() bool {
 	return false
 }
 
-// accountMenu is who the app is signed in as, and signing out. What it opens
+// accountMenu is who the app is signed in as, its version, and signing out. What it opens
 // is not its own: it stays as the session changes.
 func accountMenu(s scope, named bool) fluidui.Element {
 	return slot[desktop.Status](s, s.session.status, func(_ scope, status desktop.Status) fluidui.Element {
@@ -288,21 +285,25 @@ func accountMenu(s scope, named bool) fluidui.Element {
 			how = "with a password"
 		}
 
-		options := []fluidui.SelectOption{{Label: who, Kind: fluidui.MenuLabel}}
+		options := []fluidui.SelectOption{menuLine(who)}
 		if status.User != nil {
 			if said := joined(prefixed("@", status.User.Username), status.User.Email); len(said) > 0 {
-				options = append(options, fluidui.SelectOption{Label: said, Kind: fluidui.MenuLabel})
+				options = append(options, menuLine(said))
 			}
 		}
 
 		actions := offered(
-			action{title: "Check for updates…", icon: lucide.RefreshCw, do: when(!s.host.Handheld(), func() { showUpdates(s) })},
+			action{title: "Check for updates…", icon: lucide.RefreshCw, do: func() { showUpdates(s) }},
 			action{title: "Sign out", icon: lucide.LogOut, severe: true, do: func() {
 				s.act("Signing out", s.sessions.Logout, s.session.refresh)
 			}},
 		)
 
-		options = append(options, fluidui.SelectOption{Label: "Signed in " + how + " to " + status.Context.Name, Kind: fluidui.MenuLabel}, fluidui.SelectOption{Kind: fluidui.MenuSeparator})
+		options = append(options,
+			menuLine("Signed in "+how+" to "+status.Context.Name),
+			menuLine("Version "+s.updates.Version()),
+			fluidui.SelectOption{Kind: fluidui.MenuSeparator},
+		)
 		options = append(options, optionsOf(actions)...)
 
 		label := ""

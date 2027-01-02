@@ -17,7 +17,7 @@ const defaultContext = "default"
 func contextMenu(s scope) fluidui.Element {
 	return slot[[]desktop.ContextInfo](s, s.session.contexts, func(_ scope, contexts []desktop.ContextInfo) fluidui.Element {
 		current := "No context"
-		options := []fluidui.SelectOption{{Label: "Contexts", Kind: fluidui.MenuLabel}}
+		options := []fluidui.SelectOption{menuLine("Contexts")}
 
 		for _, c := range contexts {
 			icon := noIcon

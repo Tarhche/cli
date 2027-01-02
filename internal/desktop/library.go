@@ -157,28 +157,15 @@ func (l *Library) Limits(ctx context.Context) (UploadLimits, error) {
 		return UploadLimits{}, err
 	}
 
-	var mine struct {
-		Subscription *struct {
-			Quotas struct {
-				Uploads struct {
-					Max     int   `json:"max"`
-					MaxSize int64 `json:"max_size"`
-				} `json:"uploads"`
-			} `json:"quotas"`
-		} `json:"subscription"`
-		Usage struct {
-			Files int `json:"files"`
-		} `json:"usage"`
-	}
-
+	var mine Plan
 	if err := client.Get(ctx, subscriptionPath, nil, &mine); err != nil {
 		return UploadLimits{}, err
 	}
 
 	limits := UploadLimits{Held: mine.Usage.Files}
-	if mine.Subscription != nil {
+	if mine.Subscription != nil && mine.Subscription.Quotas.Uploads != nil {
 		limits.Max = mine.Subscription.Quotas.Uploads.Max
-		limits.Largest = mine.Subscription.Quotas.Uploads.MaxSize
+		limits.Largest = mine.Subscription.Quotas.Uploads.Largest
 	}
 
 	return limits, nil

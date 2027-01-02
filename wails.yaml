@@ -11,7 +11,8 @@ project:
   name: tarhche
   product_name: Tarhche
   identifier: com.tarhche.cli
-  # The version and the one in ldflags are written by scripts/phone.sh.
+  # The version, the one in ldflags and Android's are written by
+  # scripts/phone.sh.
   version: 0.0.0
   binary_name: tarhche
   description: Tarhche on a phone
@@ -32,4 +33,6 @@ android:
   # Android 11 is the first where an app may save a file with the downloads
   # without asking for all of the storage.
   minimum_sdk: 30
+  # What Android tells a newer version by: it installs none over a higher one.
+  version_code: 1
   manifest: build/android/AndroidManifest.xml

@@ -30,25 +30,13 @@ func listingsOf(d desktop.ResourceDefinition) []string {
 	return all
 }
 
-// actionsOf are the actions a listing of a resource is offered, one of each
-// name: its audience's own, or the other's when only it has one of that
-// name, when the session may ask it; those asked of one thing when keyed,
-// those asked of the resource otherwise.
+// actionsOf are the actions a listing of a resource is offered: those of its
+// audience the session may ask, of one thing when keyed, and of the
+// resource otherwise.
 func actionsOf(d desktop.ResourceDefinition, everyone, keyed bool) []desktop.ResourceAction {
-	var chosen []desktop.ResourceAction
-
-	for _, a := range d.Actions {
-		at := slices.IndexFunc(chosen, func(was desktop.ResourceAction) bool { return was.Name == a.Name })
-
-		switch {
-		case at < 0:
-			chosen = append(chosen, a)
-		case chosen[at].Mine == everyone && a.Mine != everyone:
-			chosen[at] = a
-		}
-	}
-
-	return slices.DeleteFunc(chosen, func(a desktop.ResourceAction) bool { return a.Keyed != keyed || !a.Allowed })
+	return slices.DeleteFunc(slices.Clone(d.Actions), func(a desktop.ResourceAction) bool {
+		return a.Mine == everyone || a.Keyed != keyed || !a.Allowed
+	})
 }
 
 // filtersOf are the filters a listing of a resource takes: that of spam
@@ -155,10 +143,11 @@ func resourcePage(s scope, d desktop.ResourceDefinition, v view) fluidui.Element
 		listing = all[0]
 	}
 
+	may := s.session.access.Get().may
 	r := &resourceView{s: s, d: d, asked: fluidui.NewProperty(asking{listing: listing, page: 1, filters: v.filters})}
 	r.read = read(s, 0, func(ctx context.Context) (answered, error) {
 		asked := r.asked.Get()
-		answer, err := s.resources.List(ctx, d.Name, asked.listing != audienceMine, asked.query())
+		answer, err := s.resources.List(ctx, may, d.Name, asked.listing != audienceMine, asked.query())
 
 		return answered{asked: asked, Listing: answer}, err
 	})
@@ -346,9 +335,9 @@ func (r *resourceView) table(listing string, columns []string) table[desktop.Row
 // actions are what there is to do with a row: where its links lead, what
 // it can be asked, and deleting it.
 func (r *resourceView) actions(everyone bool, row desktop.Row) []action {
-	audience, may := audienceMine, r.d.Mine
+	audience := audienceMine
 	if everyone {
-		audience, may = audienceEveryone, r.d.Everyone
+		audience = audienceEveryone
 	}
 
 	var all []action
@@ -385,7 +374,7 @@ func (r *resourceView) actions(everyone bool, row desktop.Row) []action {
 		}
 	}
 
-	if may.Delete && !row.Protected {
+	if row.Deletable {
 		all = append(all, action{title: "Delete", icon: lucide.Trash, severe: true, do: func() {
 			r.s.remove(deletion{
 				kind: strings.ReplaceAll(r.d.Name, "-", " "), name: rowName(row), then: r.read.reload,

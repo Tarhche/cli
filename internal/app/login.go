@@ -43,10 +43,16 @@ func login(s scope) fluidui.Element {
 
 	idle := fluidui.Computed[bool, bool](byBrowser.running, func(running bool) bool { return !running })
 
-	version := []fluidui.Element{quiet("Version " + s.updates.Version())}
-	if !s.host.Handheld() {
-		version = append(version, quiet("·"), fluidui.Button("Check for updates").Variant(fluidui.Link).OnClick(func() { showUpdates(s) }))
-	}
+	version := slot[desktop.Update](s, s.releases.found, func(_ scope, found desktop.Update) fluidui.Element {
+		offer := "Check for updates"
+		if found.Available {
+			offer = updateTo(found)
+		}
+
+		return row(4, quiet("Version "+s.updates.Version()), quiet("·"),
+			fluidui.Button(offer).Variant(fluidui.Link).OnClick(func() { showUpdates(s) }),
+		).Justify(fluidui.JustifyCenter).Fluid().NoShrink()
+	})
 
 	parts := []fluidui.Element{
 		slot[desktop.Status](s, s.session.status, func(_ scope, status desktop.Status) fluidui.Element {
@@ -70,7 +76,7 @@ func login(s scope) fluidui.Element {
 		input("Username or email", "", fluidui.Input().BindValue(identity).OnCommit(func(string) { _ = s.ui.Focus("password") }), byPassword.field("identity")),
 		input("Password", "", secret(fluidui.Input()).ID("password").BindValue(password).OnCommit(func(string) { withPassword() }), byPassword.field("password")),
 		byPassword.button("Sign in", noIcon, fluidui.Outline, withPassword),
-		row(4, version...).Justify(fluidui.JustifyCenter).Fluid().NoShrink(),
+		version,
 	}
 
 	return centred(parts...)

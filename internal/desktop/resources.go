@@ -113,7 +113,8 @@ type ResourceLink struct {
 }
 
 // Routes say what the session may ask an audience of a resource: what is
-// served there that its permissions allow.
+// served there that its roles allow, of some thing of it at least where it is
+// asked of one.
 type Routes struct {
 	List   bool
 	Get    bool
@@ -143,7 +144,8 @@ type ResourceAction struct {
 	// resource.
 	Keyed bool
 
-	// Allowed says the session's permissions allow it.
+	// Allowed says the session's roles allow it: of one thing, when it is
+	// asked of one, which a row says of itself.
 	Allowed bool
 }
 
@@ -206,26 +208,22 @@ type Row struct {
 
 	// Links are where its definition's links lead for it, by name: an
 	// address, or, for a page of the app, the filters of its listing as a
-	// query. A link it has none of is not offered for it.
+	// query. A link it has none of, or that the session may not follow, is
+	// not offered for it.
 	Links map[string]string
 
 	// Actions are the names of its definition's actions of one thing that
-	// are offered for it.
+	// are offered for it, and the session may ask of it.
 	Actions []string
 
-	// Protected says it is not deleted: the default role.
-	Protected bool
+	// Deletable says the session may delete it: never the default role.
+	Deletable bool
 }
 
-// Definitions are the kinds of resource the session may list, in the order
-// they are shown, each with what its permissions allow of it: a hint of
+// Definitions are the kinds of resource a session that may do what may says
+// may list, in the order they are shown, each with what that allows of it:
 // what to offer, as the API decides every request.
-func (r *Resources) Definitions(ctx context.Context) ([]ResourceDefinition, error) {
-	granted, err := r.workspace.Granted(ctx)
-	if err != nil {
-		return nil, err
-	}
-
+func (r *Resources) Definitions(may access.Access) ([]ResourceDefinition, error) {
 	c, err := r.workspace.Context()
 	if err != nil {
 		return nil, err
@@ -234,7 +232,7 @@ func (r *Resources) Definitions(ctx context.Context) ([]ResourceDefinition, erro
 	described := []ResourceDefinition{}
 
 	for _, d := range r.definitions() {
-		if offered := describe(d, granted, sitesOf(c)); len(offered.Audiences) > 0 || offered.Spam {
+		if offered := describe(d, may, sitesOf(c)); permitsSome(d.App.Permit, may) && (len(offered.Audiences) > 0 || offered.Spam) {
 			described = append(described, offered)
 		}
 	}
@@ -243,8 +241,9 @@ func (r *Resources) Definitions(ctx context.Context) ([]ResourceDefinition, erro
 }
 
 // List reads a page of a resource's listing, or of what was taken for spam
-// of it, which is laid out as everybody's.
-func (r *Resources) List(ctx context.Context, name string, everyone bool, query ListQuery) (Listing, error) {
+// of it, which is laid out as everybody's, each row with what a session that
+// may do what may says is offered of it.
+func (r *Resources) List(ctx context.Context, may access.Access, name string, everyone bool, query ListQuery) (Listing, error) {
 	d, err := r.lookup(name)
 	if err != nil {
 		return Listing{}, err
@@ -259,7 +258,7 @@ func (r *Resources) List(ctx context.Context, name string, everyone bool, query 
 		return Listing{}, unserved(d, "listed")
 	}
 
-	layout, err := layoutOf(d, audienceOf(everyone))
+	layout, err := layoutOf(d, everyone, may)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -284,7 +283,7 @@ func (r *Resources) List(ctx context.Context, name string, everyone bool, query 
 	listing.Rows = make([]Row, 0, len(rows))
 
 	for _, row := range rows {
-		laidOut, err := layout.row(d, sitesOf(c), row)
+		laidOut, err := layout.row(sitesOf(c), row)
 		if err != nil {
 			return Listing{}, err
 		}
@@ -406,22 +405,22 @@ func read(ctx context.Context, client *api.Client, path, cursor string, query Li
 }
 
 // describe is a resource as the app builds its pages from it, for a
-// session granted what granted says, in a context whose sites are sites:
-// the actions the app offers, and the links it can follow.
-func describe(d resource.Definition, granted access.Granted, sites sites) ResourceDefinition {
+// session that may do what may says, in a context whose sites are sites: the
+// actions the app offers, and the links it can follow.
+func describe(d resource.Definition, may access.Access, sites sites) ResourceDefinition {
 	actions := []ResourceAction{}
 
 	for _, a := range d.Actions {
 		if len(a.Title) > 0 {
 			actions = append(actions, ResourceAction{
 				Name: a.Name, Description: a.Description, Title: a.Title, Confirm: a.Confirm,
-				Mine: a.Mine, Keyed: keyed(d, a), Allowed: granted.Allows(methodOf(a), a.Path),
+				Mine: a.Mine, Keyed: keyed(d, a), Allowed: may.Allows(methodOf(a), a.Path, a.Body) && permitsSome(a.Permit, may),
 			})
 		}
 	}
 
-	audiences := audiencesOf(d, granted)
-	mine, everyone := routesOf(d, false, granted), routesOf(d, true, granted)
+	audiences := audiencesOf(d, may)
+	mine, everyone := routesOf(d, false, may), routesOf(d, true, may)
 
 	return ResourceDefinition{
 		Name:        d.Name,
@@ -431,7 +430,7 @@ func describe(d resource.Definition, granted access.Granted, sites sites) Resour
 		Section:     d.Section,
 		Key:         append([]string{}, d.Key...),
 		Audiences:   audiences,
-		Spam:        listsSpam(d, granted),
+		Spam:        listsSpam(d, may),
 		Mine:        mine,
 		Everyone:    everyone,
 		Actions:     actions,
@@ -439,18 +438,18 @@ func describe(d resource.Definition, granted access.Granted, sites sites) Resour
 		Cursor:      len(d.Cursor) > 0,
 		Columns:     headersOf(d),
 		New:         newOf(d, mine.Create || everyone.Create, sites),
-		Links:       linksOf(d, audiences, granted, sites),
+		Links:       linksOf(d, audiences, may, sites),
 	}
 }
 
-// routesOf are what a session granted what granted says may ask an
-// audience of a resource, a route of the other audience serving what its
-// own does not.
-func routesOf(d resource.Definition, everyone bool, granted access.Granted) Routes {
+// routesOf are what a session that may do what may says may ask an audience
+// of a resource, of some thing of it at least, a route of the other audience
+// serving what its own does not.
+func routesOf(d resource.Definition, everyone bool, may access.Access) Routes {
 	allowed := func(op operation) bool {
 		path := routeOf(d, op, everyone)
 
-		return len(path) > 0 && granted.Allows(methods[op], path)
+		return len(path) > 0 && may.Allows(methods[op], path, nil)
 	}
 
 	return Routes{

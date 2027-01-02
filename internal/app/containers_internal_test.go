@@ -20,10 +20,11 @@ func TestContainers(t *testing.T) {
 	proxy := workloadtest.Container("c-1", "abc123", "proxy", "running", "v-1", "shop")
 	proxyPath := vmsPath + "/v-1/containers/c-1"
 
-	t.Run("they are where the app starts", func(t *testing.T) {
+	t.Run("each says what it runs, and is offered what its state allows", func(t *testing.T) {
 		t.Parallel()
 
 		w := open(t, estate{permissions: granted, api: workloadtest.New().On(http.MethodGet, containersPath, http.StatusOK, workloadtest.Items(proxy))})
+		w.press("Containers")
 		w.see("proxy")
 		w.see("8080->80/tcp")
 		w.see("shop")
@@ -37,6 +38,7 @@ func TestContainers(t *testing.T) {
 			On(http.MethodGet, containersPath, http.StatusOK, workloadtest.Items(proxy)).
 			On(http.MethodGet, containersPath, http.StatusOK, workloadtest.Items()).
 			On(http.MethodDelete, proxyPath, http.StatusNoContent, nil)})
+		w.press("Containers")
 		w.choose("What to do with proxy", "Delete")
 		w.press("Delete it though it runs", fluidui.AccessibilityCheckbox)
 		w.press("Delete", fluidui.AccessibilityButton)
@@ -51,6 +53,7 @@ func TestContainers(t *testing.T) {
 		w := open(t, estate{permissions: granted, api: workloadtest.New().
 			On(http.MethodGet, containersPath, http.StatusOK, workloadtest.Items(proxy)).
 			On(http.MethodGet, proxyPath, http.StatusOK, proxy.With("status.failure", workloadtest.Object{"code": "exited", "message": "it was killed"}))})
+		w.press("Containers")
 		w.press("proxy")
 		w.see("nginx:1.27 · in shop")
 		w.see("/docker-entrypoint.sh nginx -g 'daemon off;'")
@@ -67,6 +70,7 @@ func TestContainers(t *testing.T) {
 			On(http.MethodGet, proxyPath, http.StatusOK, proxy).
 			On(http.MethodGet, proxyPath+"/stats", http.StatusOK, workloadtest.Object{"cpu_percent": 12.5, "memory_used": 128 << 20, "memory_limit": 512 << 20, "sampled_at": at}).
 			On(http.MethodGet, proxyPath+"/usage", http.StatusOK, workloadtest.Object{"step": 60, "points": []workloadtest.Object{{"at": at, "cpu_percent": 10, "memory_used": 1 << 20, "memory_limit": 2 << 20}}})})
+		w.press("Containers")
 		w.press("proxy")
 		w.press("Stats", fluidui.AccessibilityTab)
 		w.see("12.5%")
@@ -85,6 +89,7 @@ func TestRunContainer(t *testing.T) {
 		w := open(t, estate{permissions: granted, size: tallSize, api: api.
 			On(http.MethodGet, containersPath, http.StatusOK, workloadtest.Items()).
 			On(http.MethodGet, vmsPath, http.StatusOK, workloadtest.Page(workloadtest.VM("v-1", "shop", true, "running")))})
+		w.press("Containers")
 		w.press("Run container", fluidui.AccessibilityButton)
 		w.write("Image", "nginx:1.27")
 

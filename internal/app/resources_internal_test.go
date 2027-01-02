@@ -116,7 +116,8 @@ func TestActionsOf(t *testing.T) {
 
 	assert.Equal(t, []string{"everybody's"}, titles(actionsOf(d, true, true)))
 	assert.Equal(t, []string{"mine"}, titles(actionsOf(d, false, true)))
-	assert.Equal(t, []string{"of all"}, titles(actionsOf(d, false, false)))
+	assert.Equal(t, []string{"of all"}, titles(actionsOf(d, true, false)))
+	assert.Empty(t, actionsOf(d, false, false), "what is asked of everybody's is not of one's own")
 }
 
 func TestFiltersOf(t *testing.T) {
@@ -141,7 +142,7 @@ func TestSessions(t *testing.T) {
 	t.Run("another is looked into and terminated", func(t *testing.T) {
 		t.Parallel()
 
-		w := open(t, estate{permissions: granted, api: workloadtest.New().
+		w := open(t, estate{permissions: granted, size: tallSize, api: workloadtest.New().
 			On(http.MethodGet, sessionsPath, http.StatusOK, workloadtest.Page(here, phone)).
 			On(http.MethodGet, sessionsPath, http.StatusOK, workloadtest.Page(here)).
 			On(http.MethodDelete, sessionsPath+"/x-2", http.StatusNotFound, nil)})
@@ -160,7 +161,7 @@ func TestSessions(t *testing.T) {
 	t.Run("all others are terminated at once", func(t *testing.T) {
 		t.Parallel()
 
-		w := open(t, estate{permissions: granted, api: workloadtest.New().
+		w := open(t, estate{permissions: granted, size: tallSize, api: workloadtest.New().
 			On(http.MethodGet, sessionsPath, http.StatusOK, workloadtest.Page(here, phone)).
 			On(http.MethodDelete, sessionsPath+"/others", http.StatusNoContent, nil)})
 		w.press("Sessions")

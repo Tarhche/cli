@@ -23,13 +23,25 @@ type target struct {
 	executable string
 	// bundle reports whether path is an app bundle.
 	bundle bool
+	// handed reports whether the release is handed to the system instead,
+	// from the folder path is in.
+	handed bool
 }
 
 // target is what installing a release replaces: the running binary, or the
 // macOS app bundle it is run from.
 func (u *Upgrader) target() (target, error) {
-	if err := supported(); err != nil {
+	if err := supported(u.platform); err != nil {
 		return target{}, err
+	}
+
+	if u.installer != nil {
+		folder, err := u.installer.Folder()
+		if err != nil {
+			return target{}, fmt.Errorf("finding where to download to: %w", err)
+		}
+
+		return target{path: filepath.Join(folder, "tarhche"), handed: true}, nil
 	}
 
 	executable := u.executable
@@ -87,8 +99,12 @@ func (u *Upgrader) archiveFor(version string, target target) string {
 // build is called, as .goreleaser.yaml names it.
 func archiveName(version string, platform Platform) string {
 	extension := ".tar.gz"
-	if platform.OS == "windows" {
+
+	switch platform.OS {
+	case "windows":
 		extension = ".zip"
+	case "android":
+		extension = ".apk"
 	}
 
 	return fmt.Sprintf("tarhche_%s_%s_%s%s", version, platform.OS, platform.arch(), extension)

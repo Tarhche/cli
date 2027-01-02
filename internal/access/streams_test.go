@@ -40,7 +40,7 @@ func TestStreamPermission(t *testing.T) {
 
 		for action := range streamPermissions {
 			for _, audience := range []workload.Audience{workload.Mine, workload.Everyone} {
-				assert.True(t, GrantedBy(tokenAllowing(StreamPermission(action, audience))).AllowsStream(action, audience), action)
+				assert.True(t, Access{Granted: GrantedBy(tokenAllowing(StreamPermission(action, audience)))}.AllowsStream(action, audience, "v-1"), action)
 			}
 		}
 	})

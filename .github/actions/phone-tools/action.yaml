@@ -1,0 +1,30 @@
+name: Phone tools
+description: What scripts/phone.sh builds a phone app with, beside Go, which is set up already.
+
+inputs:
+  platform:
+    description: android or ios
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      if: inputs.platform == 'android'
+      with:
+        distribution: temurin
+        java-version: 21
+
+    - name: Install Android's build tools
+      if: inputs.platform == 'android'
+      shell: bash
+      run: |
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+          "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" > /dev/null
+
+    # The wails3 of the Wails the app is built with.
+    - name: Install wails3
+      shell: bash
+      env:
+        CGO_ENABLED: 0
+      run: go install -tags purego "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{ .Version }}' github.com/wailsapp/wails/v3)"

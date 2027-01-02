@@ -92,7 +92,7 @@ func TestTerminal(t *testing.T) {
 		w := openVM(t, "Overview", workloadtest.New())
 		shell, again := desktopmock.NewTerminal(), desktopmock.NewTerminal()
 		w.terminals.On("Open", testify.Anything, testify.Anything, testify.MatchedBy(func(r desktop.TerminalRequest) bool {
-			return r.Target == desktop.Target{VM: "v-1"} && r.Size.Cols > 40 && r.Size.Rows > 10
+			return r.Target == desktop.Target{VM: "v-1", Way: desktop.OwnWay} && r.Size.Cols > 40 && r.Size.Rows > 10
 		})).Return(shell, nil).Once()
 		w.terminals.On("Open", testify.Anything, testify.Anything, testify.Anything).Return(again, nil).Once()
 

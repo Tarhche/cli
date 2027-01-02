@@ -32,19 +32,6 @@ func StreamPermission(action string, audience workload.Audience) string {
 	return "self." + permission
 }
 
-// AllowsStream reports whether the roles allow the stream action of a VM of
-// audience, as the node holding the VM decides it from the session's token
-// alone: on anybody's, the anybody's permission; on one's own, its self
-// permission or the anybody's one. An action of no VM's, always.
-func (g Granted) AllowsStream(action string, audience workload.Audience) bool {
-	anybodys := StreamPermission(action, workload.Everyone)
-	if len(anybodys) == 0 || g.Has(anybodys) {
-		return true
-	}
-
-	return audience != workload.Everyone && g.Has(StreamPermission(action, audience))
-}
-
 // StreamExplainer says why the ingress refused to open a stream for the
 // roles of whoever asked (403): on a VM, the permission its action needs on
 // the VMs of its audience, which none of the session's roles gives. The node

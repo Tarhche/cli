@@ -5,6 +5,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 
+	"github.com/Tarhche/cli/internal/desktop"
 	"github.com/Tarhche/cli/internal/workload"
 )
 
@@ -33,7 +34,7 @@ func deployStackPage(s scope, vm string) fluidui.Element {
 	deploy := func() {
 		var made workload.CreatedStack
 
-		try.do(s.estate(func(ctx context.Context, c *workload.Client) error {
+		try.do(s.estate(desktop.AnybodysWay, func(ctx context.Context, c *workload.Client) error {
 			uuid, fresh := where.chosen()
 
 			var err error

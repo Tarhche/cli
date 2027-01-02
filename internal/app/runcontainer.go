@@ -7,6 +7,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/lucide"
 
+	"github.com/Tarhche/cli/internal/desktop"
 	"github.com/Tarhche/cli/internal/workload"
 )
 
@@ -78,7 +79,7 @@ func (f *containerForm) request() workload.CreateContainerRequest {
 // runContainerPage is a container to run, in a Docker VM of one's own or a
 // new one.
 func runContainerPage(s scope, vm string) fluidui.Element {
-	may := s.session.access.Get().abilities.Containers
+	may := s.session.access.Get().abilities
 	form := newContainerForm(vm)
 	try := newAttempt(s)
 	try.named = containerFields.own
@@ -86,13 +87,13 @@ func runContainerPage(s scope, vm string) fluidui.Element {
 	run := func() {
 		var made workload.CreatedContainer
 
-		try.do(s.estate(func(ctx context.Context, c *workload.Client) error {
+		try.do(s.estate(desktop.AnybodysWay, func(ctx context.Context, c *workload.Client) error {
 			var err error
 			made, err = c.CreateContainer(ctx, form.request())
 
 			return err
 		}), func() {
-			if id := containerID(made.Container); may.Show && len(id) > 0 && len(made.VM.UUID) > 0 {
+			if id := containerID(made.Container); len(id) > 0 && len(made.VM.UUID) > 0 && may.ReadContainer(id).Open() {
 				s.replace(view{page: pageContainer, vm: made.VM.UUID, id: id})
 
 				return

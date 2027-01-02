@@ -43,8 +43,9 @@ type table[T any] struct {
 
 	actions func(T) []action
 
-	// open shows it on a page of its own, when it has one.
-	open func(T)
+	// open is what shows it on a page of its own, nothing for one that has
+	// none or that the session may not read.
+	open func(T) func()
 }
 
 // The widths of what every row has.
@@ -116,7 +117,9 @@ func (t table[T]) list(s scope, rows fluidui.Ref[[]T]) fluidui.Element {
 
 	if t.open != nil {
 		list = list.OnRow(func(record T) error {
-			s.post(func() { t.open(record) })
+			if open := t.open(record); open != nil {
+				s.post(open)
+			}
 
 			return nil
 		})
@@ -158,7 +161,7 @@ func (t table[T]) row(s scope, record T) fluidui.Element {
 			Size(iconWidth, iconWidth).NoShrink().Radius(9).Background(fluidui.Solid(fluidui.ColorMuted)))
 	}
 
-	named := []fluidui.Element{body(t.title(record)).Weight(500).Truncate().MinWidth(fluidui.Px(0))}
+	named := []fluidui.Element{asWritten(body(t.title(record))).Weight(500).Truncate().MinWidth(fluidui.Px(0))}
 	if t.marks != nil {
 		for _, mark := range t.marks(record) {
 			named = append(named, tag(mark, fluidui.ToneMuted))
@@ -180,7 +183,7 @@ func (t table[T]) row(s scope, record T) fluidui.Element {
 	cells = append(cells, fluidui.FlexColumn(said...).Gap(1).Grow(2).Basis(fluidui.Px(0)).MinWidth(fluidui.Px(0)))
 
 	for _, f := range t.fields {
-		cells = append(cells, f.sized(body(f.text(record)).FontSize(13).Muted().Truncate()).BindVisible(roomy))
+		cells = append(cells, f.sized(asWritten(body(f.text(record))).FontSize(13).Muted().Truncate()).BindVisible(roomy))
 	}
 
 	if t.state != nil {

@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"regexp"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/lucide"
@@ -10,8 +10,103 @@ import (
 	"github.com/Tarhche/cli/internal/desktop"
 )
 
-// released is a version of a release, rather than of a build of one's own.
-var released = regexp.MustCompile(`^\d+\.\d+\.\d+`)
+const (
+	// releasesPoll is how often a newer release is looked for.
+	releasesPoll = 6 * time.Hour
+
+	// releasesWait is how long GitHub is waited for, when nobody asked.
+	releasesWait = time.Minute
+
+	// releaseTold is how long a newer release is told of.
+	releaseTold = 15 * time.Second
+)
+
+// releases is the newer release of tarhche there is, which the app looks for
+// by itself.
+type releases struct {
+	*app
+
+	// found is what was found last, and nothing once it was installed, which
+	// settled is told.
+	found   *fluidui.Property[desktop.Update]
+	settled chan struct{}
+}
+
+func newReleases(a *app) *releases {
+	return &releases{app: a, found: fluidui.NewProperty(desktop.Update{}), settled: make(chan struct{}, 1)}
+}
+
+// follow looks for a newer release now, and every so often, until one was
+// installed or ctx is done, and says so once for each there is. A build of
+// one's own is left alone: every release is newer than it.
+func (r *releases) follow(ctx context.Context) {
+	if !r.updates.Released() {
+		return
+	}
+
+	for {
+		r.look(ctx)
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.settled:
+			return
+		case <-time.After(releasesPoll):
+		}
+	}
+}
+
+// look looks for a newer release. That it could not is not said: nobody
+// asked.
+func (r *releases) look(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, releasesWait)
+	defer cancel()
+
+	update, err := r.updates.Check(ctx)
+	if err != nil || !update.Available || update.Latest.Version == r.found.Get().Latest.Version {
+		return
+	}
+
+	r.found.Set(update)
+	r.notify(fluidui.ToastOptions{
+		Title: "Tarhche " + update.Latest.Version + " is available", Description: "You have " + update.Current + ".",
+		Duration: releaseTold, ActionLabel: "Show", OnAction: func() { showUpdates(scope{app: r.app, ctx: r.ctx}) },
+	})
+}
+
+// settle offers the release found no more, and looks for none after it: it
+// was installed, and the app runs it once it is started again.
+func (r *releases) settle() {
+	r.found.Set(desktop.Update{})
+
+	select {
+	case r.settled <- struct{}{}:
+	default:
+	}
+}
+
+// offered is the release found as the navigation offers it, as long as there
+// is one.
+func (r *releases) offered(s scope) fluidui.Element {
+	return slot[desktop.Update](s, r.found, func(_ scope, update desktop.Update) fluidui.Element {
+		if !update.Available {
+			return fluidui.FlexColumn()
+		}
+
+		title := updateTo(update)
+
+		return navigationRow(
+			fluidui.NewButton(title, fluidui.ButtonProps{Variant: fluidui.Ghost, OnClick: func() { showUpdates(s) }}),
+			lucide.CircleArrowUp, title, unselected,
+		)
+	})
+}
+
+// updateTo is what offers a release.
+func updateTo(update desktop.Update) string {
+	return "Update to " + update.Latest.Version
+}
 
 // upgrading is how far an upgrade came.
 type upgrading struct {
@@ -19,6 +114,10 @@ type upgrading struct {
 	version   string
 	installed string
 	restarted bool
+
+	// handed says it was handed to the system, which asks before it installs
+	// it.
+	handed bool
 }
 
 // showUpdates looks for a newer release of tarhche, and upgrades the app to
@@ -54,13 +153,25 @@ func showUpdates(s scope) {
 				installed, err = s.updates.Upgrade(downloading, version, arrived.Set)
 
 				return err
-			}, func() { at.Set(upgrading{installed: installed.Version}) })
+			}, func() {
+				at.Set(upgrading{installed: installed.Version, handed: installed.Handed})
+
+				if !installed.Handed {
+					s.releases.settle()
+				}
+			})
 		}
 
 		return []fluidui.Element{slot[upgrading](s, at, func(s scope, now upgrading) fluidui.Element {
 			switch {
 			case now.restarted:
 				return row(10, fluidui.NewSpinner().Size(18, 18), body("Restarting Tarhche…"))
+			case now.handed:
+				return column(14,
+					body("Tarhche "+now.installed+" is downloaded.").Weight(600).Fluid(),
+					body("Android asks whether to install it, and the first time whether Tarhche may install apps. It then closes this one: open Tarhche again once it is done.").Fluid(),
+					foot(button("Close", noIcon, fluidui.Outline, shut), button("Ask again", noIcon, fluidui.Default, func() { upgrade(now.installed) })),
+				)
 			case len(now.installed) > 0:
 				return column(14,
 					notice("circle-check", "Upgraded to "+now.installed, "Restart Tarhche to use it.", fluidui.ToneSuccess),
@@ -94,11 +205,15 @@ func offer(s scope, found *query[desktop.Update], upgrade func(version string), 
 		}
 
 		have := "a development build"
-		if released.MatchString(update.Current) {
+		if s.updates.Released() {
 			have = update.Current
 		}
 
 		replaces := quiet("Upgrading replaces " + update.Target + ".").Fluid()
+		if len(update.Target) == 0 {
+			replaces = quiet("Android asks you before it installs it.").Fluid()
+		}
+
 		buttons := []fluidui.Element{button("Later", noIcon, fluidui.Outline, shut)}
 
 		if len(update.Unsupported) > 0 {

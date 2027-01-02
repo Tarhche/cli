@@ -377,12 +377,12 @@ func (v *logView) update() {
 		shown[block.place] = true
 
 		if text, known := v.texts[block.place]; known {
-			text.Set(block.text())
+			text.Set(drawn(block.text()))
 
 			continue
 		}
 
-		text := fluidui.NewProperty(block.text())
+		text := fluidui.NewProperty(drawn(block.text()))
 		v.texts[block.place] = text
 
 		v.s.check("showing a log", v.s.ui.AddChildTree(v.lines, written("").ID(v.id(block.place)).Fluid().NoShrink().Order(block.place).BindText(text)))

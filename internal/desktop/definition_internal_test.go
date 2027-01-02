@@ -104,10 +104,10 @@ func TestDefinitionHelpers(t *testing.T) {
 		d := resource.Definition{Mine: resource.Paths{Get: "/my/{uuid}"}, Everyone: resource.Paths{List: "/all"}}
 		users := resource.Definition{Mine: resource.Paths{List: "/api/dashboard/profile/roles"}, Everyone: resource.Paths{List: "/api/dashboard/users"}}
 
-		assert.Equal(t, []string{"everyone"}, audiencesOf(d, nil))
-		assert.Equal(t, []string{}, audiencesOf(resource.Definition{}, nil))
-		assert.Equal(t, []string{"mine"}, audiencesOf(users, nil))
-		assert.Equal(t, []string{"mine", "everyone"}, audiencesOf(users, access.Granted{"users.index"}))
+		assert.Equal(t, []string{"everyone"}, audiencesOf(d, access.Access{}))
+		assert.Equal(t, []string{}, audiencesOf(resource.Definition{}, access.Access{}))
+		assert.Equal(t, []string{"mine"}, audiencesOf(users, access.Access{}))
+		assert.Equal(t, []string{"mine", "everyone"}, audiencesOf(users, access.Access{Granted: access.Granted{"users.index"}}))
 	})
 
 	t.Run("an action is asked with its method, and POST when it names none", func(t *testing.T) {
@@ -131,13 +131,44 @@ func TestDefinitionHelpers(t *testing.T) {
 		}, filtersOf(d))
 	})
 
-	t.Run("an action asked of the other audience is its only one", func(t *testing.T) {
+	t.Run("what is only asked of one's own is not of anybody else's", func(t *testing.T) {
 		t.Parallel()
 
-		finish, found := chosenAction(attempts, "finish", true)
-
+		finish, found := chosenAction(attempts, "finish", false)
 		assert.True(t, found)
 		assert.Equal(t, attempts.Actions[0], finish)
+
+		_, found = chosenAction(attempts, "finish", true)
+		assert.False(t, found)
+	})
+
+	t.Run("what something else allows is decided on that, as anybody's or as one's own", func(t *testing.T) {
+		t.Parallel()
+
+		attend := &resource.Permit{Permission: "exams.attend", Record: "exam_uuid", Owner: "exam_author_uuid"}
+		on := func(exam, author string) map[string]any {
+			return map[string]any{"exam_uuid": exam, "exam_author_uuid": author}
+		}
+		allowing := func(action string, exams ...string) access.Access {
+			return access.Access{Subject: "u-1", Statements: []access.Statement{{Effect: "allow", Action: action, Resources: exams}}}
+		}
+
+		assert.True(t, permits(nil, access.Access{}, nil))
+		assert.True(t, permitsSome(nil, access.Access{}))
+
+		anybodys := allowing("exams.attend", "x-1")
+		assert.True(t, permitsSome(attend, anybodys))
+		assert.True(t, permits(attend, anybodys, on("x-1", "u-2")))
+		assert.False(t, permits(attend, anybodys, on("x-2", "u-2")))
+		assert.False(t, permits(attend, anybodys, map[string]any{}), "a row that does not say what it is of")
+
+		own := allowing("self.exams.attend", "*")
+		assert.True(t, permitsSome(attend, own))
+		assert.True(t, permits(attend, own, on("x-1", "u-1")))
+		assert.False(t, permits(attend, own, on("x-1", "u-2")), "which somebody else wrote")
+		assert.False(t, permits(attend, own, on("x-1", "")))
+
+		assert.False(t, permitsSome(attend, allowing("exams.index", "*")))
 	})
 
 	t.Run("defaults fill what a body does not say", func(t *testing.T) {

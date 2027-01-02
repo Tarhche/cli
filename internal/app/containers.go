@@ -56,101 +56,185 @@ func portsText(c workload.ContainerManifest) string {
 }
 
 // containerLifecycle is how a container in vm is started, stopped and
-// restarted.
-func containerLifecycle(s scope, vm string, c workload.ContainerManifest, then func()) lifecycle {
+// restarted, each the way it may be.
+func containerLifecycle(s scope, vm string, c workload.ContainerManifest, may desktop.KindAbilities, then func()) lifecycle {
 	id := containerID(c)
 
 	return lifecycle{
-		interruption: interruptsContainer, name: containerName(c), state: c.Status.State, may: s.session.access.Get().abilities.Containers, then: then,
-		start:   s.estate(func(ctx context.Context, c *workload.Client) error { return c.StartContainer(ctx, vm, id) }),
-		stop:    s.estate(func(ctx context.Context, c *workload.Client) error { return c.StopContainer(ctx, vm, id) }),
-		restart: s.estate(func(ctx context.Context, c *workload.Client) error { return c.RestartContainer(ctx, vm, id) }),
+		interruption: interruptsContainer, name: containerName(c), state: c.Status.State, may: may, then: then,
+		start:   s.estate(may.Start, func(ctx context.Context, c *workload.Client) error { return c.StartContainer(ctx, vm, id) }),
+		stop:    s.estate(may.Stop, func(ctx context.Context, c *workload.Client) error { return c.StopContainer(ctx, vm, id) }),
+		restart: s.estate(may.Restart, func(ctx context.Context, c *workload.Client) error { return c.RestartContainer(ctx, vm, id) }),
 	}
 }
 
-// deleteContainer asks whether to delete a container in vm, and does.
-func deleteContainer(s scope, vm string, c workload.ContainerManifest, then func()) {
+// deleteContainer asks whether to delete a container in vm, and does, the
+// way way.
+func deleteContainer(s scope, vm string, c workload.ContainerManifest, way desktop.Way, then func()) {
 	id := containerID(c)
 
 	s.remove(deletion{
 		kind: "container", name: containerName(c), force: "Delete it though it runs", then: then,
 		do: func(ctx context.Context, _, force bool) error {
-			return s.estate(func(ctx context.Context, c *workload.Client) error { return c.DeleteContainer(ctx, vm, id, force) })(ctx)
+			return s.estate(way, func(ctx context.Context, c *workload.Client) error { return c.DeleteContainer(ctx, vm, id, force) })(ctx)
 		},
 	})
 }
 
-// containersPage are one's containers, across one's Docker VMs, and what
-// the session may do with them.
-func containersPage(s scope) fluidui.Element {
-	may := s.session.access.Get().abilities.Containers
-	containers := read(s, poll, ask(s.app, func(ctx context.Context, c *workload.Client) ([]workload.ContainerManifest, error) {
-		return c.Containers(ctx, "")
+// ownedContainer is a container, and whose it is: its Docker VM's owner's,
+// which it does not say itself.
+type ownedContainer struct {
+	workload.ContainerManifest
+
+	owner     string
+	ownerName *workload.Owner
+}
+
+// containerOwners are whose containers are, by the Docker VM they are in, as
+// far as the session may read it.
+type containerOwners struct {
+	s     scope
+	known map[string]workload.VMManifest
+}
+
+// of are containers and whose they are, when asked says it is to be known.
+// The VMs are read once, and again when one is there that was not: whose a
+// VM is never changes.
+func (k *containerOwners) of(ctx context.Context, containers []workload.ContainerManifest, asked bool) []ownedContainer {
+	unknown := func(c workload.ContainerManifest) bool {
+		_, known := k.known[c.VMUUID]
+
+		return !known
+	}
+
+	if asked && slices.ContainsFunc(containers, unknown) && k.s.session.access.Get().abilities.VMs.Everyone {
+		if vms, err := vmsOf(k.s, true, true)(ctx); err == nil {
+			k.known = make(map[string]workload.VMManifest, len(vms))
+			for _, vm := range vms {
+				k.known[vm.Metadata.UUID] = vm
+			}
+		}
+	}
+
+	all := make([]ownedContainer, len(containers))
+
+	for i, c := range containers {
+		vm := k.known[c.VMUUID]
+		all[i] = ownedContainer{ContainerManifest: c, owner: vm.Metadata.OwnerUUID, ownerName: vm.Owner}
+	}
+
+	return all
+}
+
+// containersPage are the containers, one's own or everybody's, across their
+// Docker VMs, and what the session may do with each.
+func containersPage(s scope, v view) fluidui.Element {
+	may := s.session.access.Get().abilities
+	of := listedBy(v, may.Containers)
+	owned := &containerOwners{s: s}
+	containers := read(s, poll, ask(s.app, of.way, func(ctx context.Context, c *workload.Client) ([]ownedContainer, error) {
+		all, err := c.Containers(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+
+		return owned.of(ctx, all, of.everyone), nil
 	}))
 
 	var actions []fluidui.Element
 
 	none := "You have none, and your roles do not let you run one."
 
-	if may.Create {
+	if may.RunContainer {
 		actions = append(actions, button("Run container", lucide.Plus, fluidui.Default, func() { s.open(view{page: pageRunContainer}) }))
 		none = "Run one, in a Docker VM of yours or a new one."
 	}
 
-	listing := table[workload.ContainerManifest]{
-		key:     func(c workload.ContainerManifest) string { return c.VMUUID + "/" + containerID(c) },
-		icon:    func(workload.ContainerManifest) lucide.Icon { return lucide.Box },
-		title:   containerName,
+	allowed := func(c ownedContainer) desktop.KindAbilities {
+		return may.Container(c.VMUUID, containerID(c.ContainerManifest), of.own(s, c.owner))
+	}
+
+	listing := table[ownedContainer]{
+		key:     func(c ownedContainer) string { return c.VMUUID + "/" + containerID(c.ContainerManifest) },
+		icon:    func(ownedContainer) lucide.Icon { return lucide.Box },
+		title:   func(c ownedContainer) string { return containerName(c.ContainerManifest) },
 		heading: "Name",
-		detail:  func(c workload.ContainerManifest) string { return c.Status.DockerStatus },
-		brief:   func(c workload.ContainerManifest) string { return joined(c.Spec.Image, c.VMName) },
-		fields: []field[workload.ContainerManifest]{
-			{title: "Image", share: 1.5, text: func(c workload.ContainerManifest) string { return c.Spec.Image }},
-			{title: "Ports", text: portsText},
-			{title: "VM", width: 110, text: func(c workload.ContainerManifest) string { return c.VMName }},
-			{title: "Created", width: 100, text: func(c workload.ContainerManifest) string { return ago(c.Metadata.CreatedAt) }},
+		detail:  func(c ownedContainer) string { return c.Status.DockerStatus },
+		brief:   func(c ownedContainer) string { return joined(of.said(s, c.owner, c.ownerName), c.Spec.Image, c.VMName) },
+		fields: []field[ownedContainer]{
+			{title: "Image", share: 1.5, text: func(c ownedContainer) string { return c.Spec.Image }},
+			{title: "Ports", text: func(c ownedContainer) string { return portsText(c.ContainerManifest) }},
+			{title: "VM", width: 110, text: func(c ownedContainer) string { return c.VMName }},
+			{title: of.last("Created"), width: lastWidth, text: func(c ownedContainer) string {
+				return of.lastText(s, c.Metadata.CreatedAt, c.owner, c.ownerName)
+			}},
 		},
-		state: func(c workload.ContainerManifest) (string, string) {
+		state: func(c ownedContainer) (string, string) {
 			return c.Status.State, why(c.Status.Failure, c.Status.Reason)
 		},
-		actions: func(c workload.ContainerManifest) []action {
-			return append(containerLifecycle(s, c.VMUUID, c, containers.reload).actions(s), offered(
-				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Delete, func() { deleteContainer(s, c.VMUUID, c, containers.reload) })},
+		actions: func(c ownedContainer) []action {
+			may := allowed(c)
+
+			return append(containerLifecycle(s, c.VMUUID, c.ContainerManifest, may, containers.reload).actions(s), offered(
+				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Delete.Open(), func() {
+					deleteContainer(s, c.VMUUID, c.ContainerManifest, may.Delete, containers.reload)
+				})},
 			)...)
+		},
+		open: func(c ownedContainer) func() {
+			id := containerID(c.ContainerManifest)
+
+			return when(may.ReadContainer(id).Open(), func() { s.open(view{page: pageContainer, vm: c.VMUUID, id: id}) })
 		},
 	}
 
-	if may.Show {
-		listing.open = func(c workload.ContainerManifest) {
-			s.open(view{page: pageContainer, vm: c.VMUUID, id: containerID(c)})
-		}
-	}
-
-	return fluidui.NewFlex(filling(),
-		header("Containers", "What runs in your Docker VMs.", actions...),
-		containers.shown(s, "Your containers could not be read", func(s scope, all fluidui.Ref[[]workload.ContainerManifest]) fluidui.Element {
-			return filled(s, all, nothing(lucide.Box, "No containers yet", none), func(s scope) fluidui.Element { return listing.element(s, all) })
+	return fluidui.NewFlex(filling(), append(of.headed(s, v, may.Containers, "Containers", "What runs in Docker VMs.", actions...),
+		containers.shown(s, of.unread("containers"), func(s scope, all fluidui.Ref[[]ownedContainer]) fluidui.Element {
+			return filled(s, all, nothing(lucide.Box, "No containers yet", of.none(none)), func(s scope) fluidui.Element { return listing.element(s, all) })
 		}),
-	)
+	)...)
 }
 
-// containerPage is one of one's containers, in its Docker VM: what it is,
-// its log, a shell in it, what it uses, its files and its ports, each as
-// far as the session may, and what it may do with it.
+// containerIn reads the container of id in vm, and, once, whose it is, as
+// far as the session may read its VM.
+func containerIn(s scope, way desktop.Way, vm, id string) func(ctx context.Context) (ownedContainer, error) {
+	var in workload.VMManifest
+
+	reads := s.session.access.Get().abilities.ReadVM(vm)
+
+	return ask(s.app, way, func(ctx context.Context, c *workload.Client) (ownedContainer, error) {
+		container, err := c.Container(ctx, vm, id)
+		if err != nil {
+			return ownedContainer{}, err
+		}
+
+		if way == desktop.AnybodysWay && reads.Open() && len(in.Metadata.UUID) == 0 {
+			if read, err := ask(s.app, reads, func(ctx context.Context, c *workload.Client) (workload.VMManifest, error) { return c.VM(ctx, vm) })(ctx); err == nil {
+				in = read
+			}
+		}
+
+		return ownedContainer{ContainerManifest: container, owner: in.Metadata.OwnerUUID, ownerName: in.Owner}, nil
+	})
+}
+
+// containerPage is one container, in its Docker VM, one's own or somebody
+// else's: what it is, its log, a shell in it, what it uses, its files and
+// its ports, each as far as the session may, and what it may do with it.
 func containerPage(s scope, vm, id string) fluidui.Element {
 	abilities := s.session.access.Get().abilities
-	may := abilities.Containers
-	target := desktop.Target{VM: vm, Container: id}
-	container := read(s, poll, ask(s.app, func(ctx context.Context, c *workload.Client) (workload.ContainerManifest, error) {
-		return c.Container(ctx, vm, id)
-	}))
+	way := abilities.ReadContainer(id)
+	target := desktop.Target{VM: vm, Container: id, Way: way}
+	container := read(s, poll, containerIn(s, way, vm, id))
 
-	return detailed(s, container, "Container", "The container could not be read", func(s scope, now fluidui.Ref[workload.ContainerManifest]) fluidui.Element {
-		head := headOf(s, now, func(c workload.ContainerManifest) headline {
-			return headline{name: containerName(c), description: joined(c.Spec.Image, "in "+firstOf(c.VMName, vm)), state: c.Status.State, reason: why(c.Status.Failure, c.Status.Reason)}
-		}, func(c workload.ContainerManifest) (first, more []action) {
-			return containerLifecycle(s, vm, c, container.reload).actions(s), offered(
-				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Delete, func() { deleteContainer(s, vm, c, s.goneBack) })},
+	return detailed(s, container, "Container", "The container could not be read", func(s scope, now fluidui.Ref[ownedContainer]) fluidui.Element {
+		may := abilities.Container(vm, id, way == desktop.OwnWay || abilities.Owns(now.Get().owner))
+
+		head := headOf(s, now, func(c ownedContainer) headline {
+			return headline{name: containerName(c.ContainerManifest), description: joined(c.Spec.Image, "in "+firstOf(c.VMName, vm), ownerText(s, c.owner, c.ownerName, "of ")), state: c.Status.State, reason: why(c.Status.Failure, c.Status.Reason)}
+		}, func(c ownedContainer) (first, more []action) {
+			return containerLifecycle(s, vm, c.ContainerManifest, may, container.reload).actions(s), offered(
+				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Delete.Open(), func() { deleteContainer(s, vm, c.ContainerManifest, may.Delete, s.goneBack) })},
 			)
 		})
 
@@ -163,23 +247,28 @@ func containerPage(s scope, vm, id string) fluidui.Element {
 			return offered
 		}
 
+		manifest := fluidui.Computed(now, func(c ownedContainer) workload.ContainerManifest { return c.ContainerManifest })
+		runs := may.Exec.Open()
+
 		return fluidui.NewFlex(filling(), head, panels(s,
 			panel{title: "Overview", build: func(s scope, _ fluidui.Ref[bool]) fluidui.Element {
-				return scrolling(containerFacts(s, now, abilities.VMs.Show), folded(s, "Everything Docker says about it", fluidui.Computed(now, rawText)))
+				return scrolling(containerFacts(s, manifest, abilities.ReadVM(vm).Open()), folded(s, "Everything Docker says about it", fluidui.Computed(manifest, rawText)))
 			}},
-			panel{title: "Logs", hidden: !may.Logs, build: func(s scope, active fluidui.Ref[bool]) fluidui.Element {
+			panel{title: "Logs", hidden: !may.Logs.Open(), build: func(s scope, active fluidui.Ref[bool]) fluidui.Element {
 				return logsPanel(s, active, func(ctx context.Context, query workload.LogsQuery) (workload.Logs, error) {
-					return ask(s.app, func(ctx context.Context, c *workload.Client) (workload.Logs, error) {
+					return ask(s.app, may.Logs, func(ctx context.Context, c *workload.Client) (workload.Logs, error) {
 						return c.ContainerLogs(ctx, vm, id, query)
 					})(ctx)
 				})
 			}},
-			panel{title: "Terminal", hidden: !may.Exec, build: func(s scope, active fluidui.Ref[bool]) fluidui.Element { return terminalPanel(s, active, target) }},
-			panel{title: "Stats", hidden: !may.Usage, build: func(s scope, active fluidui.Ref[bool]) fluidui.Element { return containerStats(s, active, vm, id) }},
-			panel{title: "Files", hidden: !may.Exec, build: func(s scope, _ fluidui.Ref[bool]) fluidui.Element {
-				return filesPanel(s, target, containerName(now.Get()))
+			panel{title: "Terminal", hidden: !runs, build: func(s scope, active fluidui.Ref[bool]) fluidui.Element { return terminalPanel(s, active, target) }},
+			panel{title: "Stats", hidden: !may.Usage.Open(), build: func(s scope, active fluidui.Ref[bool]) fluidui.Element {
+				return containerStats(s, active, vm, id, may.Usage)
 			}},
-			panel{title: "Ports", hidden: !may.Exec, build: func(s scope, active fluidui.Ref[bool]) fluidui.Element {
+			panel{title: "Files", hidden: !runs, build: func(s scope, _ fluidui.Ref[bool]) fluidui.Element {
+				return filesPanel(s, target, containerName(now.Get().ContainerManifest))
+			}},
+			panel{title: "Ports", hidden: !runs, build: func(s scope, active fluidui.Ref[bool]) fluidui.Element {
 				return portsPanel(s, active, target, ports(), "A container's port is reached through its Docker VM, published or not.")
 			}},
 		))

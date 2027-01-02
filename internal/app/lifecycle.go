@@ -57,11 +57,11 @@ func (l lifecycle) actions(s scope) []action {
 	}
 
 	return offered(
-		action{title: "Start", icon: lucide.Play, do: when(l.may.Start && canStart(l.state), func() {
+		action{title: "Start", icon: lucide.Play, do: when(l.may.Start.Open() && canStart(l.state), func() {
 			s.act("Starting "+l.name, l.start, l.then)
 		})},
-		action{title: "Stop", icon: lucide.Square, do: when(l.may.Stop && canStop(l.state), interrupt("Stop", l.interruption.stop, l.stop))},
-		action{title: "Restart", icon: lucide.RotateCw, do: when(l.may.Restart && canStop(l.state), interrupt("Restart", l.interruption.restart, l.restart))},
+		action{title: "Stop", icon: lucide.Square, do: when(l.may.Stop.Open() && canStop(l.state), interrupt("Stop", l.interruption.stop, l.stop))},
+		action{title: "Restart", icon: lucide.RotateCw, do: when(l.may.Restart.Open() && canStop(l.state), interrupt("Restart", l.interruption.restart, l.restart))},
 	)
 }
 

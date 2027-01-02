@@ -8,8 +8,6 @@ package workload
 import (
 	"context"
 	"fmt"
-
-	"github.com/Tarhche/cli/internal/api"
 )
 
 // VM is a VM as the CLI reaches into it.
@@ -47,12 +45,6 @@ type Container struct {
 type Resolver interface {
 	VM(ctx context.Context, reference string) (VM, error)
 	Container(ctx context.Context, reference string) (Container, error)
-}
-
-// NewResolver is a resolver of one's own VMs and containers, asking the API
-// through client.
-func NewResolver(client *api.Client) Resolver {
-	return NewClient(client, Mine).Resolver()
 }
 
 // Resolver is a resolver of the VMs and the containers of the client's

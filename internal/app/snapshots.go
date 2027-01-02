@@ -9,6 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui/lucide"
 
 	"github.com/Tarhche/cli/internal/api"
+	"github.com/Tarhche/cli/internal/desktop"
 	"github.com/Tarhche/cli/internal/workload"
 )
 
@@ -24,24 +25,23 @@ func snapshotKind(snapshot workload.SnapshotManifest) string {
 	return workload.KindMachine
 }
 
-// snapshotsPage are one's snapshots: VMs' disks, kept to restore as a new
-// VM or onto one.
-func snapshotsPage(s scope) fluidui.Element {
-	abilities := s.session.access.Get().abilities
-	may := abilities.Snapshots
-	takes := may.Create && abilities.VMs.Show
+// snapshotsPage are the snapshots, one's own or everybody's: VMs' disks,
+// kept to restore as a new VM or onto one.
+func snapshotsPage(s scope, v view) fluidui.Element {
+	may := s.session.access.Get().abilities
+	of := listedBy(v, may.Snapshots)
 
 	description, none := "VMs' disks as they were, to make a VM from or restore one to.", ""
-	if takes {
+	if may.TakeSnapshots {
 		description += " A snapshot is taken on its VM's page."
 		none = "Take one on a VM's page."
 	}
 
 	page := fluidui.NewProperty(1)
-	snapshots := paged(s, page, func(ctx context.Context, c *workload.Client, page uint) (api.Page[workload.SnapshotManifest], error) {
+	snapshots := paged(s, of.way, page, func(ctx context.Context, c *workload.Client, page uint) (api.Page[workload.SnapshotManifest], error) {
 		return c.SnapshotPage(ctx, page)
 	})
-	of := func(snapshot workload.SnapshotManifest) string {
+	from := func(snapshot workload.SnapshotManifest) string {
 		return firstOf(snapshot.Spec.VM.Name, snapshot.Spec.VM.UUID)
 	}
 
@@ -52,27 +52,31 @@ func snapshotsPage(s scope) fluidui.Element {
 		heading: "Name",
 		detail:  snapshotKind,
 		brief: func(snapshot workload.SnapshotManifest) string {
-			return joined("of "+of(snapshot), sizeText(snapshot.Status.Size), ago(snapshot.Metadata.CreatedAt))
+			return joined(of.said(s, snapshot.Metadata.OwnerUUID, snapshot.Owner), "of "+from(snapshot), sizeText(snapshot.Status.Size), ago(snapshot.Metadata.CreatedAt))
 		},
 		fields: []field[workload.SnapshotManifest]{
-			{title: "Of", text: of},
+			{title: "Of", text: from},
 			{title: "Size", width: 90, text: func(snapshot workload.SnapshotManifest) string { return sizeText(snapshot.Status.Size) }},
-			{title: "Taken", width: 110, text: func(snapshot workload.SnapshotManifest) string { return ago(snapshot.Metadata.CreatedAt) }},
+			{title: of.last("Taken"), width: lastWidth, text: func(snapshot workload.SnapshotManifest) string {
+				return of.lastText(s, snapshot.Metadata.CreatedAt, snapshot.Metadata.OwnerUUID, snapshot.Owner)
+			}},
 		},
 		state: func(snapshot workload.SnapshotManifest) (string, string) {
 			return snapshot.Status.State, snapshot.Status.Reason
 		},
 		actions: func(snapshot workload.SnapshotManifest) []action {
 			uuid, ready := snapshot.Metadata.UUID, snapshot.Status.State == snapshotReady
+			own := of.own(s, snapshot.Metadata.OwnerUUID)
+			can := may.Snapshot(uuid, own)
 
 			return offered(
-				action{title: "Restore as new VM", icon: lucide.CopyPlus, do: when(may.Restore && ready, func() { s.open(view{page: pageCreateVM, id: uuid}) })},
-				action{title: "Restore onto a VM", icon: lucide.ArchiveRestore, do: when(abilities.VMs.Restore && ready, func() { restoreOnto(s, snapshot) })},
-				action{title: "Rename", icon: lucide.Pencil, do: when(may.Update, func() { renameSnapshot(s, snapshot, snapshots.reload) })},
-				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(may.Delete, func() {
+				action{title: "Restore as new VM", icon: lucide.CopyPlus, do: when(can.Restore.Open() && ready, func() { s.open(view{page: pageCreateVM, id: uuid}) })},
+				action{title: "Restore onto a VM", icon: lucide.ArchiveRestore, do: when(own && may.RestoreVMs && ready, func() { restoreOnto(s, snapshot) })},
+				action{title: "Rename", icon: lucide.Pencil, do: when(can.Update.Open(), func() { renameSnapshot(s, snapshot, can.Update, snapshots.reload) })},
+				action{title: "Delete", icon: lucide.Trash, severe: true, do: when(can.Delete.Open(), func() {
 					s.remove(deletion{kind: "snapshot", name: snapshot.Metadata.Name, description: "It cannot be restored once it is gone.", then: snapshots.reload,
 						do: func(ctx context.Context, _, _ bool) error {
-							return s.estate(func(ctx context.Context, c *workload.Client) error { return c.DeleteSnapshot(ctx, uuid) })(ctx)
+							return s.estate(can.Delete, func(ctx context.Context, c *workload.Client) error { return c.DeleteSnapshot(ctx, uuid) })(ctx)
 						},
 					})
 				})},
@@ -80,27 +84,26 @@ func snapshotsPage(s scope) fluidui.Element {
 		},
 	}
 
-	return fluidui.NewFlex(filling(),
-		header("Snapshots", description),
-		snapshots.shown(s, "Your snapshots could not be read", func(s scope, read fluidui.Ref[api.Page[workload.SnapshotManifest]]) fluidui.Element {
+	return fluidui.NewFlex(filling(), append(of.headed(s, v, may.Snapshots, "Snapshots", description),
+		snapshots.shown(s, of.unread("snapshots"), func(s scope, read fluidui.Ref[api.Page[workload.SnapshotManifest]]) fluidui.Element {
 			all := itemsOf(read)
 
-			return filled(s, all, nothing(lucide.Camera, "No snapshots yet", none), func(s scope) fluidui.Element {
+			return filled(s, all, nothing(lucide.Camera, "No snapshots yet", of.none(none)), func(s scope) fluidui.Element {
 				return fluidui.NewFlex(filling(), listing.element(s, all), pager(s, pagesOf(read), page))
 			})
 		}),
-	)
+	)...)
 }
 
 // renameSnapshot renames a snapshot, which is all there is to change about
-// one.
-func renameSnapshot(s scope, snapshot workload.SnapshotManifest, then func()) {
+// one, the way way.
+func renameSnapshot(s scope, snapshot workload.SnapshotManifest, way desktop.Way, then func()) {
 	s.dialog("Rename snapshot", "", func(s scope, shut func()) []fluidui.Element {
 		name := fluidui.NewProperty(snapshot.Metadata.Name)
 		try := newAttempt(s)
 
 		rename := func() {
-			try.do(s.estate(func(ctx context.Context, c *workload.Client) error {
+			try.do(s.estate(way, func(ctx context.Context, c *workload.Client) error {
 				_, err := c.RenameSnapshot(ctx, snapshot.Metadata.UUID, name.Get())
 
 				return err
@@ -118,14 +121,15 @@ func renameSnapshot(s scope, snapshot workload.SnapshotManifest, then func()) {
 	})
 }
 
-// takeSnapshot takes a snapshot of a VM.
-func takeSnapshot(s scope, vm workload.VMManifest) {
+// takeSnapshot takes a snapshot of a VM, the way way: it is the VM's
+// owner's.
+func takeSnapshot(s scope, vm workload.VMManifest, way desktop.Way) {
 	s.dialog("Take a snapshot of "+vmName(vm), "Its disk is kept as it is now; a VM can be made from it, or restored to it.", func(s scope, shut func()) []fluidui.Element {
 		name := fluidui.NewProperty(vmName(vm) + "-" + time.Now().Format(time.DateOnly))
 		try := newAttempt(s)
 
 		take := func() {
-			try.do(s.estate(func(ctx context.Context, c *workload.Client) error {
+			try.do(s.estate(way, func(ctx context.Context, c *workload.Client) error {
 				_, err := c.CreateSnapshot(ctx, vm.Metadata.UUID, name.Get())
 
 				return err
@@ -143,12 +147,13 @@ func takeSnapshot(s scope, vm workload.VMManifest) {
 	})
 }
 
-// restoreVM replaces a VM's disk with one of its snapshots'.
-func restoreVM(s scope, vm workload.VMManifest) {
+// restoreVM replaces a VM's disk with one of its snapshots', each as far as
+// it may be.
+func restoreVM(s scope, vm workload.VMManifest, may desktop.KindAbilities) {
 	s.dialog("Restore "+vmName(vm), "What is on its disk now is replaced by what the snapshot kept.", func(s scope, shut func()) []fluidui.Element {
 		chosen := fluidui.NewProperty("")
 		try := newAttempt(s)
-		kept := read(s, 0, ask(s.app, func(ctx context.Context, c *workload.Client) ([]workload.SnapshotManifest, error) {
+		kept := read(s, 0, ask(s.app, may.Snapshots, func(ctx context.Context, c *workload.Client) ([]workload.SnapshotManifest, error) {
 			return c.Snapshots(ctx, vm.Metadata.UUID)
 		}))
 
@@ -178,7 +183,7 @@ func restoreVM(s scope, vm workload.VMManifest) {
 		return []fluidui.Element{choose, failureLine("It could not be restored", try.failure), foot(
 			button("Cancel", noIcon, fluidui.Outline, shut),
 			try.button("Restore", noIcon, fluidui.Destructive, func() {
-				try.do(s.estate(func(ctx context.Context, c *workload.Client) error {
+				try.do(s.estate(may.Restore, func(ctx context.Context, c *workload.Client) error {
 					return c.RestoreVM(ctx, vm.Metadata.UUID, chosen.Get())
 				}), func() {
 					shut()
@@ -217,11 +222,15 @@ func restoreOnto(s scope, snapshot workload.SnapshotManifest) {
 	s.dialog("Restore "+snapshot.Metadata.Name, "", func(s scope, shut func()) []fluidui.Element {
 		chosen := fluidui.NewProperty("")
 		try := newAttempt(s)
-		vms := read(s, 0, ask(s.app, func(ctx context.Context, c *workload.Client) ([]workload.VMManifest, error) {
-			all, err := c.VMs(ctx)
+		may := s.session.access.Get().abilities
+		own := vmsOf(s, false, snapshot.Docker)
+		vms := read(s, 0, func(ctx context.Context) ([]workload.VMManifest, error) {
+			all, err := own(ctx)
 
-			return slices.DeleteFunc(all, func(vm workload.VMManifest) bool { return vm.Docker != snapshot.Docker }), err
-		}))
+			return slices.DeleteFunc(all, func(vm workload.VMManifest) bool {
+				return vm.Docker != snapshot.Docker || !may.VM(vm, true).Restore.Open()
+			}), err
+		})
 
 		choose := slot[reading[[]workload.VMManifest]](s, vms.state, func(s scope, r reading[[]workload.VMManifest]) fluidui.Element {
 			switch {
@@ -261,12 +270,15 @@ func restoreOnto(s scope, snapshot workload.SnapshotManifest) {
 		return []fluidui.Element{choose, failureLine("It could not be restored", try.failure), foot(
 			button("Cancel", noIcon, fluidui.Outline, shut),
 			try.button("Restore", noIcon, fluidui.Destructive, func() {
-				if len(chosen.Get()) == 0 {
+				at := slices.IndexFunc(vms.value().Get(), func(vm workload.VMManifest) bool { return vm.Metadata.UUID == chosen.Get() })
+				if at < 0 {
 					return
 				}
 
-				try.do(s.estate(func(ctx context.Context, c *workload.Client) error {
-					return c.RestoreVM(ctx, chosen.Get(), snapshot.Metadata.UUID)
+				onto := vms.value().Get()[at]
+
+				try.do(s.estate(may.VM(onto, true).Restore, func(ctx context.Context, c *workload.Client) error {
+					return c.RestoreVM(ctx, onto.Metadata.UUID, snapshot.Metadata.UUID)
 				}), func() {
 					shut()
 					s.told("The VM is being restored. It restarts once its disk is replaced.")

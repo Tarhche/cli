@@ -106,13 +106,14 @@ func Run(ctx context.Context, cli *command.Cli) error {
 
 	a = newApp(ctx, services{
 		sessions:  desktop.NewSession(workspace, manager),
+		overviews: desktop.NewOverviews(workspace),
 		resources: desktop.NewResources(workspace, resource.All),
 		workloads: desktop.NewWorkloads(workspace),
 		terminals: desktop.NewTerminals(workspace, streams),
 		forwards:  forwards,
 		files:     desktop.NewFiles(workspace, streams),
 		library:   desktop.NewLibrary(workspace),
-		updates:   desktop.NewUpdates(upgrade.New(upgrade.WithUserAgent(version.UserAgent())), native.Quit),
+		updates:   desktop.NewUpdates(upgrade.New(append(installing(), upgrade.WithUserAgent(version.UserAgent()))...), func() []string { return workspace.Cli().Globals.Flags() }, native.Quit),
 	}, device)
 
 	shown := native.Window.NewFluidUIWindow(application.FluidUIWindowOptions{
@@ -123,7 +124,10 @@ func Run(ctx context.Context, cli *command.Cli) error {
 		MinWidth:       360,
 		MinHeight:      480,
 		EnableFileDrop: true,
-		Content:        window.Content(a.content, window.WithView(func(v *window.View) { a.start(v.UI) })),
+		Content: window.Content(a.content, window.WithView(func(v *window.View) {
+			setFaces(v)
+			a.start(v.UI)
+		})),
 	})
 	device.window = shown
 	shown.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { a.session.fronted() })

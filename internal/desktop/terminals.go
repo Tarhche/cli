@@ -17,6 +17,14 @@ type Target struct {
 	// Container names a container in the VM, by its uuid, its Docker id or
 	// its name; empty is the VM itself.
 	Container string
+
+	// Way is through whose routes it is found: one's own when it says none.
+	Way Way
+}
+
+// Is reports whether both are the same workload, however each is found.
+func (t Target) Is(other Target) bool {
+	return t.VM == other.VM && t.Container == other.Container
 }
 
 // TerminalSize is how many rows and columns a terminal has.

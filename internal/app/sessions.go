@@ -184,7 +184,7 @@ func (s signedIn) details() []fact {
 
 // signedInWith are the sessions one is signed in with.
 func (a *app) signedInWith(ctx context.Context) ([]signedIn, error) {
-	listing, err := a.resources.List(ctx, resourceSession, false, desktop.ListQuery{Page: 1})
+	listing, err := a.resources.List(ctx, a.session.access.Get().may, resourceSession, false, desktop.ListQuery{Page: 1})
 	if err != nil {
 		return nil, err
 	}

@@ -52,6 +52,14 @@ func optionsOf(actions []action) []fluidui.SelectOption {
 	return options
 }
 
+// menuLine is a line of a menu that only says something. FluidUI makes a menu
+// as wide as its widest line is in letters thinner than it draws these in, and
+// would cut that one short: a shortcut of no width makes up for it, which it
+// leaves more room for than it takes.
+func menuLine(text string) fluidui.SelectOption {
+	return fluidui.SelectOption{Label: text, Kind: fluidui.MenuLabel, Shortcut: "\u200b"}
+}
+
 // doing does the action of a menu that was chosen.
 func doing(actions []action) func(string) {
 	return func(chosen string) {

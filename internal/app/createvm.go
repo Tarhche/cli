@@ -8,6 +8,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 
+	"github.com/Tarhche/cli/internal/desktop"
 	"github.com/Tarhche/cli/internal/workload"
 )
 
@@ -127,6 +128,16 @@ func (f *vmForm) request() workload.CreateVMRequest {
 	return request
 }
 
+// way is the way the VM asked for is made: as a snapshot may be restored,
+// when it is made from one.
+func (f *vmForm) way(may desktop.Abilities) desktop.Way {
+	if snapshot := f.snapshot.Get(); len(snapshot) > 0 {
+		return may.RestoreSnapshot(snapshot)
+	}
+
+	return desktop.AnybodysWay
+}
+
 // create makes the VM asked for, from the snapshot chosen when one is.
 func (f *vmForm) create(ctx context.Context, client *workload.Client) (workload.VMManifest, error) {
 	asked := f.request()
@@ -157,7 +168,7 @@ func createVMPage(s scope, snapshot string) fluidui.Element {
 	}))
 
 	create := func() {
-		if len(form.snapshot.Get()) == 0 && !may.VMs.Create {
+		if len(form.snapshot.Get()) == 0 && !may.CreateVM {
 			try.field("snapshot").Set("Choose one: your roles do not let you create a VM from scratch.")
 
 			return
@@ -165,14 +176,14 @@ func createVMPage(s scope, snapshot string) fluidui.Element {
 
 		var made workload.VMManifest
 
-		try.do(s.estate(func(ctx context.Context, c *workload.Client) error {
+		try.do(s.estate(form.way(may), func(ctx context.Context, c *workload.Client) error {
 			var err error
 			made, err = form.create(ctx, c)
 
 			return err
 		}), func() {
-			if may.VMs.Show && len(made.Metadata.UUID) > 0 {
-				s.replace(view{page: pageVM, vm: made.Metadata.UUID})
+			if uuid := made.Metadata.UUID; len(uuid) > 0 && may.ReadVM(uuid).Open() {
+				s.replace(view{page: pageVM, vm: uuid})
 
 				return
 			}
@@ -182,7 +193,7 @@ func createVMPage(s scope, snapshot string) fluidui.Element {
 	}
 
 	what := []fluidui.Element{input("Name", "", fluidui.Input().BindValue(form.name), try.field("name"))}
-	if may.Snapshots.List && may.Snapshots.Restore {
+	if may.RestoreSnapshots {
 		what = append(what, snapshotInput(s, form, try.field("snapshot")))
 	}
 
@@ -217,21 +228,26 @@ func createVMPage(s scope, snapshot string) fluidui.Element {
 	)
 }
 
-// snapshotInput is the snapshot a VM is made from, if it is: its kind is
-// the snapshot's then.
+// snapshotInput is the snapshot a VM is made from, if it is, among those the
+// session may restore, anybody's with them: its kind is the snapshot's then,
+// and so is its owner.
 func snapshotInput(s scope, form *vmForm, refused fluidui.Ref[string]) fluidui.Element {
 	const none = "none"
 
-	ready := read(s, 0, ask(s.app, func(ctx context.Context, c *workload.Client) ([]workload.SnapshotManifest, error) {
+	may := s.session.access.Get().abilities
+	of := listedBy(view{audience: audienceEveryone}, may.Snapshots)
+	ready := read(s, 0, ask(s.app, of.way, func(ctx context.Context, c *workload.Client) ([]workload.SnapshotManifest, error) {
 		all, err := c.Snapshots(ctx, "")
 
-		return slices.DeleteFunc(all, func(snapshot workload.SnapshotManifest) bool { return snapshot.Status.State != snapshotReady }), err
+		return slices.DeleteFunc(all, func(snapshot workload.SnapshotManifest) bool {
+			return snapshot.Status.State != snapshotReady || !may.Snapshot(snapshot.Metadata.UUID, of.own(s, snapshot.Metadata.OwnerUUID)).Restore.Open()
+		}), err
 	}))
 
 	return slot[reading[[]workload.SnapshotManifest]](s, ready.state, func(s scope, r reading[[]workload.SnapshotManifest]) fluidui.Element {
 		options := []fluidui.SelectOption{{Value: none, Label: "None"}}
 		for _, snapshot := range r.Value {
-			options = append(options, fluidui.SelectOption{Value: snapshot.Metadata.UUID, Label: snapshot.Metadata.Name + " (" + joined(snapshotKind(snapshot), sizeText(snapshot.Status.Disk)) + ")"})
+			options = append(options, fluidui.SelectOption{Value: snapshot.Metadata.UUID, Label: snapshot.Metadata.Name + " (" + joined(snapshotKind(snapshot), sizeText(snapshot.Status.Disk), ownerText(s, snapshot.Metadata.OwnerUUID, snapshot.Owner, "of ")) + ")"})
 		}
 
 		pick := func(uuid string) {
@@ -254,7 +270,7 @@ func snapshotInput(s scope, form *vmForm, refused fluidui.Ref[string]) fluidui.E
 			pick(asked)
 			chosen = form.snapshot.Get()
 		case len(r.Failure) > 0:
-			placeholder = "Your snapshots could not be read"
+			placeholder = "The snapshots could not be read"
 		default:
 			placeholder = "Reading…"
 		}

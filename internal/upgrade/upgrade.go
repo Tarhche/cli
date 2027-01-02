@@ -2,7 +2,8 @@
 // GitHub: it reads what the releases are and say of themselves, picks the
 // archive this platform was released in, checks it against the release's
 // checksums and puts what it holds where the running binary is, or, run from
-// a macOS app bundle, where the bundle is.
+// a macOS app bundle, where the bundle is. On Android it hands the release's
+// package to the system, which installs it.
 package upgrade
 
 import (
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -30,8 +32,9 @@ const maxArchive = 512 << 20
 
 var (
 	// ErrUnsupported is what upgrading a build that cannot upgrade itself
-	// fails with: the image's, which is upgraded by pulling a newer image.
-	ErrUnsupported = errors.New("this build of tarhche cannot upgrade itself: pull a newer image of ghcr.io/tarhche/cli instead")
+	// fails with, saying how it is upgraded instead: the image's, and the
+	// iPhone's.
+	ErrUnsupported = errors.New("this build of tarhche cannot upgrade itself")
 
 	// ErrNoRelease is what reading a release that is not published fails
 	// with.
@@ -100,6 +103,22 @@ type Installation struct {
 	// Executable is the binary that runs the version installed: Path, or the
 	// one inside the bundle.
 	Executable string
+	// Handed reports whether the release was handed to the system (Installer)
+	// instead: it replaces the app, and ends it, once the person who uses it
+	// agrees. There is no Path then.
+	Handed bool
+}
+
+// Installer hands what a release holds to a system that alone installs apps,
+// and asks the person who uses it first: Android.
+type Installer interface {
+	// Folder is where what is handed over is downloaded to, for the system to
+	// read it there.
+	Folder() (string, error)
+
+	// Install asks the system to install the package at path, which is in
+	// Folder.
+	Install(path string) error
 }
 
 // Progress is told, as a download goes on, how many bytes of it have
@@ -108,7 +127,7 @@ type Progress func(done, total int64)
 
 // Platform is what a build of tarhche runs on, as Go names it.
 type Platform struct {
-	// OS is GOOS: darwin, linux or windows.
+	// OS is GOOS: android, darwin, ios, linux or windows.
 	OS string
 	// Arch is GOARCH: 386, amd64, arm or arm64.
 	Arch string
@@ -126,6 +145,7 @@ type Upgrader struct {
 	current    string
 	executable string
 	platform   Platform
+	installer  Installer
 	files      files
 	limit      int64
 }
@@ -164,6 +184,12 @@ func WithExecutable(path string) Option {
 // the one it runs on.
 func WithPlatform(platform Platform) Option {
 	return func(u *Upgrader) { u.platform = platform }
+}
+
+// WithInstaller hands a release to installer, on a system that lets no app
+// replace itself.
+func WithInstaller(installer Installer) Option {
+	return func(u *Upgrader) { u.installer = installer }
 }
 
 // New is an Upgrader of the running binary, from GitHub's releases of
@@ -219,12 +245,17 @@ func (u *Upgrader) Release(ctx context.Context, version string) (Release, error)
 }
 
 // Target is what installing a release replaces: the running binary, or the
-// macOS app bundle it is run from; ErrUnsupported in a build that cannot
-// upgrade itself.
+// macOS app bundle it is run from, and nothing where the release is handed to
+// the system (Installer); ErrUnsupported in a build that cannot upgrade
+// itself.
 func (u *Upgrader) Target() (string, error) {
 	target, err := u.target()
 	if err != nil {
 		return "", err
+	}
+
+	if target.handed {
+		return "", nil
 	}
 
 	return target.path, nil
@@ -232,8 +263,8 @@ func (u *Upgrader) Target() (string, error) {
 
 // Install downloads release's archive for this platform, telling progress
 // how much of it arrived, checks it against the release's checksums and puts
-// what it holds in place of Target. Nothing is replaced unless all of it
-// succeeded.
+// what it holds in place of Target, or hands it to the system. Nothing is
+// replaced unless all of it succeeded.
 func (u *Upgrader) Install(ctx context.Context, release Release, progress Progress) (Installation, error) {
 	target, err := u.target()
 	if err != nil {
@@ -257,6 +288,10 @@ func (u *Upgrader) Install(ctx context.Context, release Release, progress Progre
 		return Installation{}, err
 	}
 
+	if target.handed {
+		return u.handOver(release.Version, target, archive.Name, downloaded)
+	}
+
 	defer func() { _ = u.files.remove(downloaded) }()
 
 	if target.bundle {
@@ -264,6 +299,26 @@ func (u *Upgrader) Install(ctx context.Context, release Release, progress Progre
 	}
 
 	return u.replaceBinary(release.Version, target, archive.Name, downloaded)
+}
+
+// handOver hands the package called name, downloaded to downloaded, to the
+// system. It stays where it is: the system reads it after this.
+func (u *Upgrader) handOver(version string, target target, name, downloaded string) (Installation, error) {
+	path := filepath.Join(filepath.Dir(target.path), name)
+
+	if err := u.files.rename(downloaded, path); err != nil {
+		_ = u.files.remove(downloaded)
+
+		return Installation{}, denied(path, err)
+	}
+
+	if err := u.installer.Install(path); err != nil {
+		_ = u.files.remove(path)
+
+		return Installation{}, fmt.Errorf("handing tarhche %s to the system: %w", version, err)
+	}
+
+	return Installation{Version: version, Handed: true}, nil
 }
 
 // files are the filesystem's operations an upgrade can fail at, which tests

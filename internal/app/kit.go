@@ -42,7 +42,13 @@ func spacer() fluidui.Element {
 
 // glyph is an icon of size pixels, in the theme's quieter colour.
 func glyph(icon lucide.Icon, size float64) fluidui.Element {
-	return fluidui.NewIcon(icon, fluidui.IconOptions{StrokeWidth: 1.75}).Muted().Size(size, size).NoShrink()
+	return fluidui.NewIcon(icon, fluidui.IconOptions{Color: fluidui.ColorMutedForeground, StrokeWidth: 1.75}).Size(size, size).NoShrink()
+}
+
+// warned is the icon of what is wrong, in the colour of how much it is. An
+// icon is drawn in its tone as the theme's primary colour alone.
+func warned(tone fluidui.Tone) fluidui.Element {
+	return fluidui.NewIcon(lucide.TriangleAlert, fluidui.IconOptions{Color: fluidui.ColorPrimary}).Tone(tone).Size(16, 16).NoShrink()
 }
 
 // body is text as most of it is said, on as many lines as it takes.
@@ -53,6 +59,18 @@ func body(text string) fluidui.Element {
 // quiet is text beside what matters.
 func quiet(text string) fluidui.Element {
 	return fluidui.Text(text).FontSize(sizeSmall).Muted()
+}
+
+// asWritten is what shows text somebody wrote, in whatever language: read from
+// the right when it starts with a letter that is, so that its signs are on
+// the side they belong on. It stays on the left, where everything here
+// starts.
+func asWritten(said fluidui.Element) fluidui.Element {
+	if fromTheRight(said.Widget.Text) {
+		said.Widget.Direction, said.Widget.TextAlign = fluidui.RightToLeft, fluidui.TextAlignEnd
+	}
+
+	return said
 }
 
 // heading is the title of a part of a page.
@@ -167,7 +185,7 @@ func failureLine(title string, failure fluidui.Ref[string]) fluidui.Element {
 	})
 
 	return row(8,
-		fluidui.NewIcon(lucide.TriangleAlert, fluidui.IconOptions{}).Tone(fluidui.ToneDestructive).Size(16, 16).NoShrink(),
+		warned(fluidui.ToneDestructive),
 		body("").Tone(fluidui.ToneDestructive).Grow(1).MinWidth(fluidui.Px(0)).BindText(said),
 	).Fluid().NoShrink().BindVisible(fluidui.Computed(failure, func(why string) bool { return len(why) > 0 }))
 }
@@ -253,9 +271,17 @@ func written(text string) fluidui.Element {
 	return fluidui.Text(text).FontSize(sizeSmall).WithFontFamily(fluidui.MonospaceFont)
 }
 
+// barRoom is how far beside a page that scrolls its bar is, in the page's
+// own margin.
+const barRoom = 12
+
 // scrolling is a page taller than its window.
 func scrolling(parts ...fluidui.Element) fluidui.Element {
+	style := filling()
+	style.Width = fluidui.Length{}
+	style.Margin = fluidui.Edges{Right: -barRoom}
+
 	return fluidui.ScrollArea(
-		column(16, parts...).Padding(0, 2, 24, 0).NoShrink(),
-	).WithFlex(filling())
+		column(16, parts...).Padding(0, barRoom, 24, 0).NoShrink(),
+	).WithFlex(style)
 }

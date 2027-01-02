@@ -15,8 +15,67 @@ defaults:
     shell: bash
 
 jobs:
+  # An Android app takes an update only from who signed the one installed, so
+  # every release is signed with the one key the repository's secrets hold, and
+  # has no Android package without it: one signed with another key could never
+  # be updated. README.md says how to make the key.
+  android:
+    name: Android package
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      built: ${{ steps.key.outputs.file != '' }}
+    steps:
+      - name: Read the key
+        id: key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE" ]; then
+            echo "::warning title=No Android package::The secret ANDROID_KEYSTORE is not set, so this release holds nothing for Android."
+            exit
+          fi
+
+          printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/tarhche.p12"
+          echo "file=$RUNNER_TEMP/tarhche.p12" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.file != ''
+        with:
+          persist-credentials: false
+
+      # Nothing a release ships is restored from a cache another run wrote.
+      - uses: actions/setup-go@v7
+        if: steps.key.outputs.file != ''
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: ./.github/actions/phone-tools
+        if: steps.key.outputs.file != ''
+        with:
+          platform: android
+
+      - name: Build
+        if: steps.key.outputs.file != ''
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ steps.key.outputs.file }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: ./scripts/phone.sh android "$GITHUB_REF_NAME"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.key.outputs.file != ''
+        with:
+          name: android
+          path: bin/tarhche.apk
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: GoReleaser
+    needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -49,10 +108,17 @@ jobs:
           version=$(sed -n 's|^FROM goreleaser/goreleaser:\(v[0-9.]*\).*|\1|p' Dockerfile)
           echo "goreleaser=${version:?the Dockerfile names no goreleaser/goreleaser image}" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/download-artifact@v8
+        if: needs.android.outputs.built == 'true'
+        with:
+          name: android
+          path: bin
+
       - name: goreleaser release
         uses: goreleaser/goreleaser-action@v7
         with:
           version: ${{ steps.tools.outputs.goreleaser }}
           args: release --clean
         env:
+          ANDROID_PACKAGE: ${{ needs.android.outputs.built == 'true' && 'bin/tarhche.apk' || '' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

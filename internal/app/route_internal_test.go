@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	accesspkg "github.com/Tarhche/cli/internal/access"
 	"github.com/Tarhche/cli/internal/desktop"
 )
 
@@ -29,9 +30,7 @@ func TestViewUnder(t *testing.T) {
 func TestAccessAllows(t *testing.T) {
 	t.Parallel()
 
-	yes := desktop.KindAbilities{List: true, Show: true, Create: true}
-
-	t.Run("nobody sees what no permission lets them", func(t *testing.T) {
+	t.Run("nobody sees what no permission lets them, but where the app starts", func(t *testing.T) {
 		t.Parallel()
 
 		for _, page := range []string{
@@ -40,35 +39,46 @@ func TestAccessAllows(t *testing.T) {
 		} {
 			assert.False(t, access{}.allows(view{page: page}), page)
 		}
+
+		assert.True(t, access{}.allows(home))
 	})
 
-	t.Run("each page goes by what it asks", func(t *testing.T) {
+	t.Run("each page goes by what it asks, of one's own or of everybody's", func(t *testing.T) {
 		t.Parallel()
 
-		may := access{abilities: desktop.Abilities{VMs: yes, Containers: yes, Images: yes, Networks: yes, Volumes: yes, Stacks: yes, Snapshots: yes, Files: desktop.FileAbilities{Mine: true}}}
-
-		for _, page := range []string{
-			pageContainers, pageContainer, pageRunContainer, pageVMs, pageVM, pageCreateVM, pageImages, pageVolumes, pageNetworks,
-			pageStacks, pageStack, pageDeployStack, pageSnapshots, pageFiles,
+		for page, either := range map[string][][]string{
+			pageContainers:   {{"self.workload.containers.index"}, {"workload.containers.index"}},
+			pageContainer:    {{"self.workload.containers.show"}, {"workload.containers.show"}},
+			pageRunContainer: {{"workload.containers.create", "self.workload.vms.index"}},
+			pageVMs:          {{"self.workload.vms.index"}, {"workload.vms.index"}},
+			pageVM:           {{"self.workload.vms.show"}, {"workload.vms.show"}},
+			pageCreateVM:     {{"workload.vms.create"}, {"self.workload.snapshots.index", "self.workload.snapshots.restore"}},
+			pageImages:       {{"self.workload.containers.index", "self.workload.vms.index"}, {"workload.containers.index", "workload.vms.index"}},
+			pageStacks:       {{"self.workload.stacks.index"}, {"workload.stacks.index"}},
+			pageStack:        {{"self.workload.stacks.show"}, {"workload.stacks.show"}},
+			pageDeployStack:  {{"workload.stacks.create", "self.workload.vms.index"}},
+			pageSnapshots:    {{"self.workload.snapshots.index"}, {"workload.snapshots.index"}},
+			pageFiles:        {{"self.files.index"}, {"files.index"}},
+			pageForwards:     {{"self.workload.vms.index", "self.workload.vms.forward"}, {"self.workload.containers.index", "self.workload.vms.exec"}},
 		} {
-			assert.True(t, may.allows(view{page: page}), page)
+			for _, permissions := range either {
+				assert.True(t, allowing(permissions...).allows(view{page: page, vm: "v-1", id: "x-1"}), "%s by %v", page, permissions)
+			}
 		}
 
-		assert.False(t, may.allows(view{page: pageForwards}), "ports are forwarded under a permission of their own")
+		assert.False(t, allowing("self.workload.vms.index").allows(view{page: pageForwards}), "ports are forwarded under a permission of their own")
 	})
 
-	t.Run("a VM may be made of a snapshot by who may create none", func(t *testing.T) {
+	t.Run("one thing is seen by who may see that one", func(t *testing.T) {
 		t.Parallel()
 
-		assert.True(t, access{abilities: desktop.Abilities{Snapshots: desktop.KindAbilities{List: true, Restore: true}}}.allows(view{page: pageCreateVM}))
-	})
+		may := access{abilities: desktop.NewAbilities(accesspkg.Access{Subject: me, Statements: []accesspkg.Statement{
+			{Effect: "allow", Action: "workload.vms.show", Resources: []string{"*"}},
+			{Effect: "disallow", Action: "workload.vms.show", Resources: []string{"v-2"}},
+		}})}
 
-	t.Run("ports are forwarded into a VM or a container", func(t *testing.T) {
-		t.Parallel()
-
-		assert.True(t, access{abilities: desktop.Abilities{VMs: desktop.KindAbilities{List: true, Forward: true}}}.allows(view{page: pageForwards}))
-		assert.True(t, access{abilities: desktop.Abilities{Containers: desktop.KindAbilities{List: true, Exec: true}}}.allows(view{page: pageForwards}))
-		assert.False(t, access{abilities: desktop.Abilities{VMs: desktop.KindAbilities{Forward: true}}}.allows(view{page: pageForwards}))
+		assert.True(t, may.allows(view{page: pageVM, vm: "v-1"}))
+		assert.False(t, may.allows(view{page: pageVM, vm: "v-2"}))
 	})
 
 	t.Run("a resource is seen by who may list any of it", func(t *testing.T) {
@@ -87,7 +97,7 @@ func TestAccessSections(t *testing.T) {
 	t.Parallel()
 
 	may := access{
-		abilities: desktop.Abilities{VMs: desktop.KindAbilities{List: true}, Files: desktop.FileAbilities{Mine: true}},
+		abilities: allowing("self.workload.vms.index", "self.files.index").abilities,
 		definitions: []desktop.ResourceDefinition{
 			{Name: "page", Title: "Pages", Section: "Content", Audiences: []string{audienceMine}},
 			{Name: "exam", Title: "Exams", Section: "Learning", Audiences: []string{audienceMine}},
@@ -107,21 +117,16 @@ func TestAccessSections(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, []string{"Workloads", "Content", "Learning", "Other"}, order)
-	assert.Equal(t, map[string][]string{"Workloads": {"VMs"}, "Content": {"Pages", "Files"}, "Learning": {"Exams"}, "Other": {"Novelties"}}, titles)
+	assert.Equal(t, []string{"", "Workloads", "Content", "Learning", "Other"}, order)
+	assert.Equal(t, map[string][]string{"": {"Dashboard"}, "Workloads": {"VMs"}, "Content": {"Pages", "Files"}, "Learning": {"Exams"}, "Other": {"Novelties"}}, titles)
 
-	home, known := may.home()
-	assert.True(t, known)
-	assert.Equal(t, view{page: pageVMs}, home)
-
-	_, known = access{}.home()
-	assert.False(t, known, "a session that may see nothing has no home")
+	assert.Len(t, access{}.sections(), 1, "a session that may see nothing is shown where the app starts")
 }
 
 func TestTrail(t *testing.T) {
 	t.Parallel()
 
-	home := view{page: pageVMs}
+	vms := view{page: pageVMs}
 	vm := view{page: pageVM, vm: "v-1"}
 	form := view{page: pageCreateVM}
 
@@ -129,17 +134,17 @@ func TestTrail(t *testing.T) {
 		t.Parallel()
 
 		gone := newTrail()
-		gone.open(home)
+		gone.open(vms)
 		gone.open(vm)
 		gone.open(vm)
 		assert.Equal(t, vm, gone.at.Get())
 
-		gone.back(home)
-		assert.Equal(t, home, gone.at.Get(), "the same place twice is one step")
+		gone.back()
+		assert.Equal(t, vms, gone.at.Get(), "the same place twice is one step")
 
 		gone.clear()
 		gone.open(vm)
-		gone.back(home)
+		gone.back()
 		assert.Equal(t, home, gone.at.Get())
 	})
 
@@ -147,13 +152,13 @@ func TestTrail(t *testing.T) {
 		t.Parallel()
 
 		gone := newTrail()
-		gone.open(home)
+		gone.open(vms)
 		gone.open(form)
 		gone.replace(vm)
 		assert.Equal(t, vm, gone.at.Get())
 
-		gone.back(view{page: pageFiles})
-		assert.Equal(t, home, gone.at.Get())
+		gone.back()
+		assert.Equal(t, vms, gone.at.Get())
 	})
 
 	t.Run("filters tell places apart", func(t *testing.T) {

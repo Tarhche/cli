@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 
+	accesspkg "github.com/Tarhche/cli/internal/access"
 	"github.com/Tarhche/cli/internal/auth"
+	desktopmock "github.com/Tarhche/cli/internal/desktop/mock"
 	"github.com/Tarhche/cli/internal/upgrade"
 	"github.com/Tarhche/cli/internal/workload"
 	"github.com/Tarhche/cli/internal/workload/workloadtest"
@@ -48,11 +50,42 @@ func TestShell(t *testing.T) {
 		w.see("ghcr.io/tarhche/docker:29")
 	})
 
-	t.Run("whoever may see nothing is told so", func(t *testing.T) {
+	t.Run("whoever may do nothing has the dashboard all the same", func(t *testing.T) {
 		t.Parallel()
 
-		w := open(t, estate{permissions: []string{}})
+		w := open(t, estate{permissions: []string{}, api: workloadtest.New().On(http.MethodGet, overviewPath, http.StatusOK, workloadtest.Object{"profile": profile, "roles": []any{}})})
+		w.see("Welcome back, Ada Example")
 		w.see("Account: Ada Example")
+
+		for _, unseen := range []string{"WORKLOADS", "CONTENT", "ADMINISTRATION"} {
+			assert.NotContains(t, w.says(), unseen)
+		}
+	})
+
+	t.Run("a page one may see no more says so, and leads back to the dashboard", func(t *testing.T) {
+		t.Parallel()
+
+		w := open(t, estate{permissions: granted, statements: statementsOf("self.files.index"), api: workloadtest.New().
+			On(http.MethodGet, accesspkg.StatementsPath, http.StatusOK, workloadtest.Object{"statements": statementsOf(granted...)}).
+			On(http.MethodGet, vmsPath, http.StatusOK, workloadtest.Page(shop))})
+		w.press("VMs")
+		w.see("shop")
+		w.grants("self.files.index")
+		w.session.refresh()
+		w.see("Your roles do not let you see this")
+		w.gone("Containers")
+		w.press("Go to the dashboard")
+		w.see("Welcome back, Ada Example")
+	})
+
+	t.Run("the account says who is signed in, how, where and to what version", func(t *testing.T) {
+		t.Parallel()
+
+		w := open(t, estate{permissions: granted, version: "0.8.0", upgrader: finding("0.8.0", "0.8.0", "")})
+		w.press("Account: Ada Example")
+		w.see("@ada · ada@example.com")
+		w.see("Signed in with a password to test")
+		w.see("Version 0.8.0")
 	})
 
 	t.Run("signing out shows the login", func(t *testing.T) {
@@ -122,9 +155,11 @@ func TestUpdates(t *testing.T) {
 	look := func(t *testing.T, check upgrade.Check, err error, target string, unsupported error) *viewer {
 		t.Helper()
 
-		w := open(t, estate{permissions: granted})
-		w.upgrader.On("Check", testify.Anything).Return(check, err)
-		w.upgrader.On("Target").Return(target, unsupported)
+		upgrader := &desktopmock.Upgrader{}
+		upgrader.On("Check", testify.Anything).Return(check, err)
+		upgrader.On("Target").Return(target, unsupported)
+
+		w := open(t, estate{permissions: granted, version: check.Current, upgrader: upgrader})
 		w.choose("Account: Ada Example", "Check for updates…")
 
 		return w
@@ -141,6 +176,22 @@ func TestUpdates(t *testing.T) {
 		w.press("Upgrade")
 		w.see("Upgraded to 0.9.0")
 		w.see("Restart now")
+	})
+
+	t.Run("a release handed to Android is installed by it", func(t *testing.T) {
+		t.Parallel()
+
+		w := look(t, upgrade.Check{Current: "0.8.0", Latest: release, Available: true}, nil, "", nil)
+		w.see("Android asks you before it installs it.")
+		w.upgrader.On("Install", testify.Anything, testify.Anything, testify.Anything).Return(upgrade.Installation{Version: "0.9.0", Handed: true}, nil)
+		w.press("Upgrade")
+		w.see("Tarhche 0.9.0 is downloaded.")
+		w.press("Ask again")
+		w.until("asking again", func() bool {
+			return w.upgrader.AssertNumberOfCalls(&testing.T{}, "Install", 2)
+		})
+		w.see("Tarhche 0.9.0 is downloaded.")
+		assert.NotContains(t, w.says(), "Restart now")
 	})
 
 	t.Run("a download can be called off", func(t *testing.T) {
@@ -176,6 +227,86 @@ func TestUpdates(t *testing.T) {
 		t.Parallel()
 
 		look(t, upgrade.Check{}, errors.New("GitHub is unreachable"), "", nil).reads("GitHub is unreachable")
+	})
+}
+
+// finding is what finds the release latest newer than current, which
+// upgrading replaces target by.
+func finding(current, latest, target string) *desktopmock.Upgrader {
+	upgrader := &desktopmock.Upgrader{}
+	upgrader.On("Check", testify.Anything).Return(upgrade.Check{Current: current, Available: current != latest, Latest: upgrade.Release{Version: latest, Notes: "More of it."}}, nil)
+	upgrader.On("Target").Return(target, nil)
+
+	return upgrader
+}
+
+func TestReleases(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a newer one is told of, and offered until it is installed", func(t *testing.T) {
+		t.Parallel()
+
+		w := open(t, estate{permissions: granted, version: "0.8.0", upgrader: finding("0.8.0", "0.9.0", "/usr/local/bin/tarhche")})
+		w.reads("Tarhche 0.9.0 is available")
+		w.press("Update to 0.9.0")
+		w.see("Tarhche 0.9.0 is available. You have 0.8.0.")
+
+		w.upgrader.On("Install", testify.Anything, testify.Anything, testify.Anything).Return(upgrade.Installation{Version: "0.9.0", Path: "/usr/local/bin/tarhche"}, nil)
+		w.press("Upgrade")
+		w.see("Upgraded to 0.9.0")
+		w.gone("Update to 0.9.0")
+	})
+
+	t.Run("one is told of once", func(t *testing.T) {
+		t.Parallel()
+
+		w := open(t, estate{permissions: granted, version: "0.8.0", upgrader: finding("0.8.0", "0.9.0", "/usr/local/bin/tarhche")})
+		w.see("Update to 0.9.0")
+		w.reads("Tarhche 0.9.0 is available")
+
+		told := len(w.ui.AccessibilityAnnouncements(0))
+
+		w.releases.look(t.Context())
+		w.turn()
+		assert.Len(t, w.ui.AccessibilityAnnouncements(0), told)
+	})
+
+	t.Run("what is told is over the page", func(t *testing.T) {
+		t.Parallel()
+
+		w := open(t, estate{permissions: granted, size: phoneSize, api: workloadtest.New().On(http.MethodGet, overviewPath, http.StatusOK, overviewed()), version: "0.8.0", upgrader: finding("0.8.0", "0.9.0", "/usr/local/bin/tarhche")})
+		w.see("Your subscription")
+		w.press("Show")
+		w.see("Tarhche 0.9.0 is available. You have 0.8.0.")
+	})
+
+	t.Run("the latest is told nothing", func(t *testing.T) {
+		t.Parallel()
+
+		w := open(t, estate{permissions: granted, version: "0.9.0", upgrader: finding("0.9.0", "0.9.0", "/usr/local/bin/tarhche")})
+		w.releases.look(t.Context())
+		w.see("Containers")
+		assert.False(t, w.mentions("0.9.0"))
+	})
+
+	t.Run("that none could be looked for is not said, as nobody asked", func(t *testing.T) {
+		t.Parallel()
+
+		upgrader := &desktopmock.Upgrader{}
+		upgrader.On("Check", testify.Anything).Return(upgrade.Check{}, errors.New("GitHub is unreachable"))
+
+		w := open(t, estate{permissions: granted, version: "0.8.0", upgrader: upgrader})
+		w.releases.look(t.Context())
+		w.see("Containers")
+		assert.False(t, w.mentions("GitHub"))
+	})
+
+	t.Run("a build of one's own looks for none", func(t *testing.T) {
+		t.Parallel()
+
+		w := open(t, estate{permissions: granted, upgrader: finding("dev", "0.9.0", "/usr/local/bin/tarhche")})
+		w.releases.follow(t.Context())
+		w.upgrader.AssertNotCalled(t, "Check", testify.Anything)
 	})
 }
 

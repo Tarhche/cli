@@ -228,7 +228,7 @@ func fileCard(picture fluidui.Element, name string, under ...fluidui.Element) fl
 	return fluidui.FlexColumn(append([]fluidui.Element{
 		fluidui.FlexRow(picture).Align(fluidui.AlignCenter).Justify(fluidui.JustifyCenter).Fluid().Height(fluidui.Px(pictureHeight)).NoShrink().
 			Radius(8).Background(fluidui.Solid(fluidui.ColorMuted)),
-		body(name).FontSize(13).Weight(500).Truncate().Fluid(),
+		asWritten(body(name)).FontSize(13).Weight(500).Truncate().Fluid(),
 	}, under...)...).Gap(6).Width(fluidui.Px(cardWidth)).NoShrink().Padding(8).Radius(12).
 		Background(fluidui.Solid(fluidui.ColorCard)).Border(1, fluidui.Solid(fluidui.ColorBorder))
 }
@@ -251,7 +251,7 @@ func (l *library) card(s scope, f desktop.LibraryFile, everyone bool) fluidui.El
 		spacer(),
 	}
 
-	if everyone && l.may.DeleteEveryone || !everyone && l.may.DeleteMine {
+	if l.may.Deletes(f.UUID, everyone) {
 		buttons = append(buttons, removal(s, "Delete "+f.Name, func() {
 			s.act("Deleting "+f.Name, func(ctx context.Context) error { return s.library.Delete(ctx, everyone, f.UUID) }, l.changed)
 		}))

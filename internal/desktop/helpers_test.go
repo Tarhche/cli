@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Tarhche/cli/internal/access"
 	"github.com/Tarhche/cli/internal/command"
 	"github.com/Tarhche/cli/internal/command/commandtest"
 	"github.com/Tarhche/cli/internal/config"
@@ -73,6 +74,17 @@ func newWorkspaceGranting(t *testing.T, handler http.Handler, permissions ...str
 	t.Helper()
 
 	return desktop.NewWorkspace(testContext, openerWith(commandtest.New(t, handler), tokenGranting(t, permissions...)))
+}
+
+// allowed is what a session may do whose roles allow actions on everything;
+// "*" is every action.
+func allowed(actions ...string) access.Access {
+	may := access.Access{Subject: "u-1", Statements: []access.Statement{}}
+	for _, action := range actions {
+		may.Statements = append(may.Statements, access.Statement{Effect: "allow", Action: action, Resources: []string{"*"}})
+	}
+
+	return may
 }
 
 // tokenGranting is an access token, signed by nobody, whose roles allow

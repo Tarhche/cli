@@ -105,6 +105,7 @@ func TestVMs(t *testing.T) {
 		t.Parallel()
 
 		w := open(t, estate{permissions: []string{"self.workload.vms.index"}, api: workloadtest.New().On(http.MethodGet, vmsPath, http.StatusOK, workloadtest.Page(shop))})
+		w.press("VMs")
 		w.see("shop")
 
 		said := w.says()

@@ -18,6 +18,7 @@ Every [release](https://github.com/Tarhche/cli/releases) has an archive for each
 | Linux | `386`, `amd64`, `armv7`, `arm64` | `tarhche_<version>_linux_<arch>.tar.gz` |
 | Windows | `386`, `amd64`, `arm64` | `tarhche_<version>_windows_<arch>.zip` |
 | macOS, as an app | `universal` | `tarhche_<version>_darwin_app.zip` (`Tarhche.app`) |
+| Android 11 and newer | `arm64` | `tarhche_<version>_android_arm64.apk` |
 
 A Linux archive also holds the desktop app's entry and icon (`tarhche.desktop`, `tarhche.png`).
 
@@ -99,10 +100,13 @@ The app draws with the graphics card. On a machine without one, `WAILS_FLUIDUI_S
 
 ### Android and iOS
 
-CI builds both apps on every change, and keeps them with its run for a week (**Artifacts**, at the end of the run's page):
+- **Android:** download `tarhche_<version>_android_arm64.apk` from the [release](https://github.com/Tarhche/cli/releases) on your phone and open it. Android asks whether the browser may install apps, and then whether to install this one. From then on the app [updates itself](#upgrading).
+- **iOS:** Apple lets nothing on an iPhone or an iPad that is not signed by a member of its developer program, so there is nothing to install yet. CI builds the app for the iOS Simulator.
 
-- `android` holds `tarhche.apk`, for Android 11 and newer, which can be installed on a phone as it is, and the `.aab` Google Play takes. They are signed with a key made for that run, so remove the app before installing another build of it, unless you build it with [a key of your own](#phone-apps).
-- `ios` holds the app for the iOS Simulator of a Mac with Xcode: unzip it, and `xcrun simctl install booted Tarhche-ios.app`. Apple lets nothing on an iPhone or an iPad that is not signed by a member of its developer program.
+CI builds both apps on every change as well, and keeps them with its run for a week (**Artifacts**, at the end of the run's page):
+
+- `android` holds `tarhche.apk`, and the `.aab` Google Play takes. They are signed with a key made for that run, so remove the app before you install another build of it, or a release.
+- `ios` holds the app for the iOS Simulator of a Mac with Xcode: unzip it, and `xcrun simctl install booted Tarhche-ios.app`.
 
 ## Upgrading
 
@@ -118,6 +122,14 @@ tarhche upgrade 1.2.3      # the release of 1.2.3 instead: a downgrade, or a rei
 It downloads the archive of the release for your platform from GitHub, checks it against the release's checksums file, and replaces the binary only once all of that succeeded. A binary run from the macOS app bundle (`Tarhche.app/Contents/MacOS/tarhche`) has the whole bundle replaced. On Windows the running `tarhche.exe` is renamed to `tarhche.exe.old` first, since Windows does not let a running program be replaced; the next upgrade removes it.
 
 A binary only root may replace, such as one installed into `/usr/local/bin` with `sudo install`, is upgraded with `sudo tarhche upgrade`; on Windows, a binary under `Program Files` is upgraded from a terminal run as administrator. The Docker image cannot upgrade itself: pull a newer image instead (`docker pull ghcr.io/tarhche/cli`). Release 0.1.0 came before `tarhche upgrade`: from it, install the next release by hand once.
+
+The app upgrades itself too, on a computer and on an Android phone. It asks GitHub for a newer release when it starts and every six hours, tells you once when there is one, and keeps offering it in the navigation. **Check for updates** (in the account menu, which also shows the version running, and on the sign-in screen; on a computer in the tray's menu, and on macOS in the app's menu as well) looks for one at once. It shows what the release says of itself, and downloads, checks and installs it when you ask:
+
+- **On a computer** it replaces the binary, or the app bundle on macOS, and restarts into it. Where only an administrator may write (`/usr/local/bin`, say), it says so: upgrade from a terminal with `sudo tarhche upgrade` instead.
+- **On Android** it hands the package to Android, which asks you before it installs it; the first time, it asks you to allow Tarhche to install apps. Your sessions stay.
+- **On an iPhone or an iPad** nothing but the App Store may install an app, so it only tells you of the release.
+
+A build of your own (`dev`) never looks by itself.
 
 ## Quick start
 
@@ -190,11 +202,9 @@ Open the desktop app, or open it as any other app (see [The desktop app](#the-de
 tarhche --desktop
 ```
 
-It signs in the same way (it shows its own sign-in when the current context has no session), and has a page for everything above: containers, VMs and the rest with their logs, terminals, files and forwarded ports, and every content resource the dashboard manages.
+It signs in the same way (it shows its own sign-in when the current context has no session), and opens on what the web dashboard opens on: how much there is of everything, what is waiting for you, and the latest pages, comments and messages. It has a page for everything above: containers, VMs and the rest with their logs, terminals, files and forwarded ports, and every content resource the dashboard manages. It offers what your roles allow, and where they let you manage anybody's workloads as well, a tab beside your own shows everybody's.
 
 Files go where you drop them: onto the page of your files to upload them, and into the folder shown of a VM or a container to copy them there. Drag a file out of either, onto your desktop or into another app, to copy it to your computer. Every one of these is a button as well, as it is on a phone.
-
-It upgrades itself: **Check for Updates…** (in the tray's menu, the app's menu on macOS, the account menu, which also shows the version running, and on the sign-in screen) looks for a newer release on GitHub, shows what it says of itself, and downloads and installs it in place of the binary, or of the app bundle on macOS, when you ask; then it restarts into it. Where only an administrator may write (`/usr/local/bin`, say), it says so: upgrade from a terminal with `sudo tarhche upgrade` instead.
 
 Sessions are kept in the operating system's keychain, or in a file only you may read (`~/.tarhche/credentials.json`) where there is no keychain. An access token is renewed before it runs out; when a session is gone, a command run in a terminal signs in again in the browser by itself.
 
@@ -235,7 +245,20 @@ CI (`.github/workflows/ci.yaml`) runs on every pull request and every push to ma
 
 `scripts/phone.sh android|ios <version>` builds a phone app into `bin/` from `wails.yaml`. It is the one thing not built in the container: it needs `wails3`, and for Android its SDK (`ANDROID_HOME`, with `platforms;android-36`, `build-tools;36.0.0` and `ndk;29.0.14206865`) and a JDK 21, for iOS a Mac with Xcode.
 
-To sign an Android app with a key of your own, name it in `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. For an iPhone or the App Store, put your identity and provisioning profile in `wails.yaml`, as [Wails describes](https://v3.wails.io/experimental/fluidui/mobile/).
+An Android app is signed with the key called `tarhche` in the PKCS #12 file that `ANDROID_KEYSTORE_FILE` names and `ANDROID_KEYSTORE_PASSWORD` opens, and without them with a key made for that one build. For an iPhone or the App Store, put your identity and provisioning profile in `wails.yaml`, as [Wails describes](https://v3.wails.io/experimental/fluidui/mobile/).
+
+### Releases
+
+Android installs an update only when it is signed with the same key as the app it replaces. So every release is signed with one key, which two of the repository's secrets hold. Make it once:
+
+```sh
+keytool -genkeypair -storetype PKCS12 -keystore tarhche.p12 -alias tarhche \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname CN=Tarhche        # asks for a password
+base64 < tarhche.p12 | gh secret set ANDROID_KEYSTORE --repo Tarhche/cli
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo Tarhche/cli           # asks for the same password
+```
+
+Keep `tarhche.p12` and its password somewhere safe, out of the repository: with another key, everybody would have to remove the app before they could install the next release. Without the secrets, a release holds no Android package, and its run says so.
 
 To release, push a tag:
 
@@ -243,6 +266,6 @@ To release, push a tag:
 git tag v1.2.3 && git push origin v1.2.3
 ```
 
-`.github/workflows/release.yaml` then builds the binaries, archives and checksums, writes the release notes from the commits, publishes the GitHub release, and pushes `ghcr.io/tarhche/cli:1.2.3` and `:latest`. A tag with a prerelease suffix (`v1.3.0-rc.1`) is published as a prerelease and is not tagged `latest`.
+`.github/workflows/release.yaml` then builds the Android package, the binaries, archives and checksums, writes the release notes from the commits, publishes the GitHub release, and pushes `ghcr.io/tarhche/cli:1.2.3` and `:latest`. A tag with a prerelease suffix (`v1.3.0-rc.1`) is published as a prerelease and is not tagged `latest`.
 
 [CLAUDE.md](CLAUDE.md) describes the code's layout and conventions. [docs/streams.md](docs/streams.md) describes the websocket protocol that terminals, commands and forwarded ports use.

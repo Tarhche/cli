@@ -18,6 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 
 	accesspkg "github.com/Tarhche/cli/internal/access"
+	"github.com/Tarhche/cli/internal/api"
 	"github.com/Tarhche/cli/internal/app/mock"
 	"github.com/Tarhche/cli/internal/auth"
 	"github.com/Tarhche/cli/internal/command"
@@ -36,6 +37,10 @@ const (
 	// pace is how often it is looked at meanwhile.
 	pace = 2 * time.Millisecond
 )
+
+// me is the uuid of who is signed in, whose what the estate's fixtures answer
+// is.
+const me = "owner-1"
 
 // The sizes windows are opened in: a computer's, and a phone's.
 var (
@@ -58,8 +63,26 @@ var granted = []string{
 	"self.pages.index", "self.pages.delete", "pages.index", "pages.delete", "pages.create",
 }
 
+// allowing is what a session may see and do whose roles allow permissions on
+// everything.
+func allowing(permissions ...string) access {
+	may := accesspkg.Access{Subject: me, Statements: statementsOf(permissions...)}
+
+	return access{may: may, abilities: desktop.NewAbilities(may)}
+}
+
+// statementsOf are what roles say that allow permissions on everything.
+func statementsOf(permissions ...string) []accesspkg.Statement {
+	statements := make([]accesspkg.Statement, len(permissions))
+	for i, permission := range permissions {
+		statements[i] = accesspkg.Statement{Effect: "allow", Action: permission, Resources: []string{"*"}}
+	}
+
+	return statements
+}
+
 // profile is who is signed in.
-var profile = workloadtest.Object{"uuid": "u-1", "name": "Ada Example", "username": "ada", "email": "ada@example.com"}
+var profile = workloadtest.Object{"uuid": me, "name": "Ada Example", "username": "ada", "email": "ada@example.com"}
 
 // viewer is the app in a window nobody sees, which a test looks at and uses
 // as somebody would.
@@ -69,8 +92,10 @@ type viewer struct {
 	t    *testing.T
 	size fluidui.Rect
 
-	// api is the estate, and device the computer.
+	// api is the estate, token what the session's requests are signed with,
+	// and device the computer.
 	api    *workloadtest.API
+	token  *token
 	device *mock.Host
 
 	// authenticator signs in and out, and the rest reach into workloads and
@@ -104,6 +129,39 @@ func (w *viewer) unmistaken() {
 	assert.Empty(w.t, w.mistakes, "the window could not show something")
 }
 
+// token is the access token of a session, which a test renews as the estate
+// does.
+type token struct {
+	lock sync.Mutex
+	says string
+}
+
+var _ api.TokenSource = &token{}
+
+func (k *token) Token(context.Context) (string, error) {
+	k.lock.Lock()
+	defer k.lock.Unlock()
+
+	return k.says, nil
+}
+
+func (k *token) Renew(ctx context.Context, _ string) (string, error) {
+	return k.Token(ctx)
+}
+
+// grants renews the session's token, which says its roles allow permissions
+// from then on.
+func (w *viewer) grants(permissions ...string) {
+	w.t.Helper()
+
+	said := tokenGranting(w.t, permissions...)
+
+	w.token.lock.Lock()
+	defer w.token.lock.Unlock()
+
+	w.token.says = said
+}
+
 // estate is what a window is opened on.
 type estate struct {
 	api  *workloadtest.API
@@ -114,16 +172,42 @@ type estate struct {
 	permissions []string
 	signedOut   bool
 
+	// statements are what the roles say themselves: what allows the
+	// permissions on everything, when nothing else is said.
+	statements []accesspkg.Statement
+
 	// web is its website, when it says one.
 	web string
 
 	// handheld says it is opened on a phone: nothing can be dragged out of the
-	// window, and the app is upgraded by its store.
+	// window.
 	handheld bool
+
+	// version is the release the app is, a build of one's own when there is
+	// none, and upgrader what it finds a newer one with.
+	version  string
+	upgrader *desktopmock.Upgrader
 }
 
 // open opens the app on an estate.
 func open(t *testing.T, e estate) *viewer {
+	t.Helper()
+
+	w := closed(t, e)
+	ui := fluidui.NewUI()
+	ui.MeasureWidget = measured
+	ui.OnActionError = w.mistaken
+
+	t.Cleanup(w.unmistaken)
+	require.NoError(t, ui.AddTree(w.content()))
+	w.start(ui)
+
+	return w
+}
+
+// closed is the app on an estate, whose window was not opened: nothing reads
+// anything by itself.
+func closed(t *testing.T, e estate) *viewer {
 	t.Helper()
 
 	if e.api == nil {
@@ -134,12 +218,22 @@ func open(t *testing.T, e estate) *viewer {
 		e.size = desktopSize
 	}
 
+	if e.upgrader == nil {
+		e.upgrader = &desktopmock.Upgrader{}
+	}
+
+	e.upgrader.On("Current").Return(cmp.Or(e.version, "dev")).Maybe()
+	if e.statements == nil {
+		e.statements = statementsOf(e.permissions...)
+	}
+
 	e.api.On(http.MethodGet, accesspkg.ProbePath, http.StatusOK, profile)
+	e.api.On(http.MethodGet, accesspkg.StatementsPath, http.StatusOK, workloadtest.Object{"items": []any{}, "statements": e.statements})
 
 	w := &viewer{
-		t: t, size: e.size, api: e.api, device: &mock.Host{},
+		t: t, size: e.size, api: e.api, token: &token{}, device: &mock.Host{},
 		authenticator: &desktopmock.Authenticator{}, terminals: &desktopmock.TerminalOpener{}, forwarder: &desktopmock.Forwarder{},
-		copier: &desktopmock.Copier{}, upgrader: &desktopmock.Upgrader{},
+		copier: &desktopmock.Copier{}, upgrader: e.upgrader,
 	}
 
 	w.device.On("CanDragOut").Return(!e.handheld).Maybe()
@@ -148,7 +242,7 @@ func open(t *testing.T, e estate) *viewer {
 	if e.signedOut {
 		w.authenticator.On("Status", testify.Anything, testify.Anything).Return(auth.Status{}, auth.ErrNotLoggedIn).Maybe()
 	} else {
-		w.authenticator.On("Status", testify.Anything, testify.Anything).Return(auth.Status{LoggedIn: true, Method: "password", Subject: "u-1"}, nil).Maybe()
+		w.authenticator.On("Status", testify.Anything, testify.Anything).Return(auth.Status{LoggedIn: true, Method: "password", Subject: me}, nil).Maybe()
 	}
 
 	h := commandtest.New(t, e.api)
@@ -161,9 +255,10 @@ func open(t *testing.T, e estate) *viewer {
 		require.NoError(t, h.Config.SetContext(at))
 	}
 
-	token := tokenGranting(t, e.permissions...)
+	w.grants(e.permissions...)
+
 	space := desktop.NewWorkspace("test", func(name string) *command.Cli {
-		cli := command.NewCli(h.In, h.Out, h.Err, command.WithConfig(h.Config), command.WithTokens(commandtest.Tokens(token)))
+		cli := command.NewCli(h.In, h.Out, h.Err, command.WithConfig(h.Config), command.WithTokens(w.token))
 		cli.Globals.Context = name
 
 		return cli
@@ -174,22 +269,15 @@ func open(t *testing.T, e estate) *viewer {
 
 	w.app = newApp(ctx, services{
 		sessions:  desktop.NewSession(space, w.authenticator),
+		overviews: desktop.NewOverviews(space),
 		resources: desktop.NewResources(space, resource.All),
 		workloads: desktop.NewWorkloads(space),
 		terminals: desktop.NewTerminals(space, w.terminals),
 		forwards:  desktop.NewForwards(ctx, space, w.forwarder, func(stopped desktop.ForwardStopped) { w.forwardStopped(stopped) }),
 		files:     desktop.NewFiles(space, w.copier),
 		library:   desktop.NewLibrary(space),
-		updates:   desktop.NewUpdates(w.upgrader, func() {}),
+		updates:   desktop.NewUpdates(w.upgrader, nil, func() {}),
 	}, w.device)
-
-	ui := fluidui.NewUI()
-	ui.MeasureWidget = measured
-	ui.OnActionError = w.mistaken
-
-	t.Cleanup(w.unmistaken)
-	require.NoError(t, ui.AddTree(w.content()))
-	w.start(ui)
 
 	return w
 }
@@ -212,7 +300,7 @@ func measured(w *fluidui.Widget) (width, height float64) {
 func tokenGranting(t *testing.T, permissions ...string) string {
 	t.Helper()
 
-	claims, err := json.Marshal(map[string]any{"sub": "u-1", "permissions": permissions})
+	claims, err := json.Marshal(map[string]any{"sub": me, "permissions": permissions})
 	require.NoError(t, err)
 
 	return "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".unsigned"

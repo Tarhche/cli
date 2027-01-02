@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	testify "github.com/stretchr/testify/mock"
 
 	"github.com/Tarhche/cli/internal/auth"
@@ -22,7 +21,7 @@ func TestLogin(t *testing.T) {
 
 		w.authenticator.On("LoginWithPassword", testify.Anything, testify.Anything, "ada", "secret").Run(func(testify.Arguments) {
 			w.authenticator.ExpectedCalls = w.authenticator.ExpectedCalls[1:]
-			w.authenticator.On("Status", testify.Anything, testify.Anything).Return(auth.Status{LoggedIn: true, Method: "password", Subject: "u-1"}, nil)
+			w.authenticator.On("Status", testify.Anything, testify.Anything).Return(auth.Status{LoggedIn: true, Method: "password", Subject: me}, nil)
 		}).Return(nil).Once()
 
 		w.write("Username or email", "ada")
@@ -33,15 +32,13 @@ func TestLogin(t *testing.T) {
 		w.see("Account: Ada Example")
 	})
 
-	t.Run("a phone's app is upgraded by its store", func(t *testing.T) {
+	t.Run("a newer release is offered before signing in", func(t *testing.T) {
 		t.Parallel()
 
-		w := open(t, estate{signedOut: true, handheld: true, size: phoneSize})
-		w.see("Sign in with browser")
-		assert.False(t, w.mentions("updates"))
-
-		w = open(t, estate{handheld: true, size: phoneSize, permissions: granted})
-		assert.NotContains(t, w.offers("Account: Ada Example"), "Check for updates…")
+		w := open(t, estate{signedOut: true, version: "0.8.0", upgrader: finding("0.8.0", "0.9.0", "/usr/local/bin/tarhche")})
+		w.see("Version 0.8.0")
+		w.press("Update to 0.9.0")
+		w.see("Tarhche 0.9.0 is available. You have 0.8.0.")
 	})
 
 	t.Run("why it is refused is said", func(t *testing.T) {

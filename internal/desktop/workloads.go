@@ -3,91 +3,112 @@ package desktop
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
-	"github.com/Tarhche/cli/internal/file"
 	"github.com/Tarhche/cli/internal/workload"
 )
 
 // The roots of the workload's routes: one's own things are read and acted
-// on under mine, and created under everyone's.
+// on under the one, and anybody's under the other, where things are created
+// too.
 const (
 	mineRoot     = "/api/dashboard/my/workload"
 	everyoneRoot = "/api/dashboard/workload"
 )
 
-// route is one of the workload's routes: its method, and its path, which
-// names what it is asked of in braces, as package access matches it.
+// route is one of the workload's routes, which there are two of, one's own
+// and anybody's: its method, and the segments of its path under either
+// root. The last it holds in braces is what it is asked of, as package
+// access matches it.
 type route struct {
-	method string
-	path   string
+	method   string
+	segments []string
+}
+
+func routed(method string, segments ...string) route {
+	return route{method: method, segments: segments}
+}
+
+// path is where the route is served the way w, asked of the thing of id, or
+// of none when it is empty.
+func (r route) path(w Way, id string) string {
+	root, segments := mineRoot, slices.Clone(r.segments)
+	if w == AnybodysWay {
+		root = everyoneRoot
+	}
+
+	if len(id) > 0 {
+		for i, segment := range slices.Backward(segments) {
+			if strings.HasPrefix(segment, "{") {
+				segments[i] = id
+
+				break
+			}
+		}
+	}
+
+	return root + "/" + strings.Join(segments, "/")
 }
 
 // The routes package workload asks, which what the session may do is read
 // off.
 var (
-	vmsRoute          = route{http.MethodGet, mine("vms")}
-	vmRoute           = route{http.MethodGet, mine("vms", "{uuid}")}
-	createVMRoute     = route{http.MethodPost, everyone("vms")}
-	startVMRoute      = route{http.MethodPost, mine("vms", "{uuid}", "start")}
-	stopVMRoute       = route{http.MethodPost, mine("vms", "{uuid}", "stop")}
-	restartVMRoute    = route{http.MethodPost, mine("vms", "{uuid}", "restart")}
-	restoreVMRoute    = route{http.MethodPost, mine("vms", "{uuid}", "restore")}
-	deleteVMRoute     = route{http.MethodDelete, mine("vms", "{uuid}")}
-	vmDependentsRoute = route{http.MethodGet, mine("vms", "{uuid}", "dependents")}
-	vmLogsRoute       = route{http.MethodGet, mine("vms", "{uuid}", "logs")}
-	vmUsageRoute      = route{http.MethodGet, mine("vms", "{uuid}", "usage")}
+	listVMs      = routed(http.MethodGet, "vms")
+	readVM       = routed(http.MethodGet, "vms", "{uuid}")
+	createVM     = routed(http.MethodPost, "vms")
+	startVM      = routed(http.MethodPost, "vms", "{uuid}", "start")
+	stopVM       = routed(http.MethodPost, "vms", "{uuid}", "stop")
+	restartVM    = routed(http.MethodPost, "vms", "{uuid}", "restart")
+	restoreVM    = routed(http.MethodPost, "vms", "{uuid}", "restore")
+	deleteVM     = routed(http.MethodDelete, "vms", "{uuid}")
+	vmDependents = routed(http.MethodGet, "vms", "{uuid}", "dependents")
+	vmLogs       = routed(http.MethodGet, "vms", "{uuid}", "logs")
+	vmUsage      = routed(http.MethodGet, "vms", "{uuid}", "usage")
 
-	snapshotsRoute       = route{http.MethodGet, mine("snapshots")}
-	snapshotRoute        = route{http.MethodGet, mine("snapshots", "{uuid}")}
-	createSnapshotRoute  = route{http.MethodPost, mine("vms", "{uuid}", "snapshots")}
-	restoreSnapshotRoute = route{http.MethodPost, mine("snapshots", "{uuid}", "vms")}
-	renameSnapshotRoute  = route{http.MethodPatch, mine("snapshots", "{uuid}")}
-	deleteSnapshotRoute  = route{http.MethodDelete, mine("snapshots", "{uuid}")}
+	listSnapshots   = routed(http.MethodGet, "snapshots")
+	createSnapshot  = routed(http.MethodPost, "vms", "{uuid}", "snapshots")
+	restoreSnapshot = routed(http.MethodPost, "snapshots", "{uuid}", "vms")
+	renameSnapshot  = routed(http.MethodPatch, "snapshots", "{uuid}")
+	deleteSnapshot  = routed(http.MethodDelete, "snapshots", "{uuid}")
 
-	containersRoute       = route{http.MethodGet, mine("containers")}
-	containerRoute        = route{http.MethodGet, mine("vms", "{uuid}", "containers", "{id}")}
-	runContainerRoute     = route{http.MethodPost, everyone("containers")}
-	startContainerRoute   = route{http.MethodPost, mine("vms", "{uuid}", "containers", "{id}", "start")}
-	stopContainerRoute    = route{http.MethodPost, mine("vms", "{uuid}", "containers", "{id}", "stop")}
-	restartContainerRoute = route{http.MethodPost, mine("vms", "{uuid}", "containers", "{id}", "restart")}
-	deleteContainerRoute  = route{http.MethodDelete, mine("vms", "{uuid}", "containers", "{id}")}
-	containerLogsRoute    = route{http.MethodGet, mine("vms", "{uuid}", "containers", "{id}", "logs")}
-	containerStatsRoute   = route{http.MethodGet, mine("vms", "{uuid}", "containers", "{id}", "stats")}
-	containerUsageRoute   = route{http.MethodGet, mine("vms", "{uuid}", "containers", "{id}", "usage")}
+	listContainers   = routed(http.MethodGet, "containers")
+	readContainer    = routed(http.MethodGet, "vms", "{uuid}", "containers", "{id}")
+	runContainer     = routed(http.MethodPost, "containers")
+	startContainer   = routed(http.MethodPost, "vms", "{uuid}", "containers", "{id}", "start")
+	stopContainer    = routed(http.MethodPost, "vms", "{uuid}", "containers", "{id}", "stop")
+	restartContainer = routed(http.MethodPost, "vms", "{uuid}", "containers", "{id}", "restart")
+	deleteContainer  = routed(http.MethodDelete, "vms", "{uuid}", "containers", "{id}")
+	containerLogs    = routed(http.MethodGet, "vms", "{uuid}", "containers", "{id}", "logs")
+	containerStats   = routed(http.MethodGet, "vms", "{uuid}", "containers", "{id}", "stats")
+	containerUsage   = routed(http.MethodGet, "vms", "{uuid}", "containers", "{id}", "usage")
 
-	imagesRoute      = route{http.MethodGet, mine("vms", "{uuid}", "images")}
-	pullImageRoute   = route{http.MethodPost, mine("vms", "{uuid}", "images")}
-	deleteImageRoute = route{http.MethodDelete, mine("vms", "{uuid}", "images", "{id}")}
+	listImages  = routed(http.MethodGet, "vms", "{uuid}", "images")
+	pullImage   = routed(http.MethodPost, "vms", "{uuid}", "images")
+	deleteImage = routed(http.MethodDelete, "vms", "{uuid}", "images", "{id}")
 
-	networksRoute          = route{http.MethodGet, mine("vms", "{uuid}", "networks")}
-	createNetworkRoute     = route{http.MethodPost, mine("vms", "{uuid}", "networks")}
-	deleteNetworkRoute     = route{http.MethodDelete, mine("vms", "{uuid}", "networks", "{id}")}
-	networkDependentsRoute = route{http.MethodGet, mine("vms", "{uuid}", "networks", "{id}", "dependents")}
+	listNetworks      = routed(http.MethodGet, "vms", "{uuid}", "networks")
+	createNetwork     = routed(http.MethodPost, "vms", "{uuid}", "networks")
+	deleteNetwork     = routed(http.MethodDelete, "vms", "{uuid}", "networks", "{id}")
+	networkDependents = routed(http.MethodGet, "vms", "{uuid}", "networks", "{id}", "dependents")
 
-	volumesRoute          = route{http.MethodGet, mine("vms", "{uuid}", "volumes")}
-	createVolumeRoute     = route{http.MethodPost, mine("vms", "{uuid}", "volumes")}
-	deleteVolumeRoute     = route{http.MethodDelete, mine("vms", "{uuid}", "volumes", "{name}")}
-	volumeDependentsRoute = route{http.MethodGet, mine("vms", "{uuid}", "volumes", "{name}", "dependents")}
+	listVolumes      = routed(http.MethodGet, "vms", "{uuid}", "volumes")
+	createVolume     = routed(http.MethodPost, "vms", "{uuid}", "volumes")
+	deleteVolume     = routed(http.MethodDelete, "vms", "{uuid}", "volumes", "{name}")
+	volumeDependents = routed(http.MethodGet, "vms", "{uuid}", "volumes", "{name}", "dependents")
 
-	stacksRoute       = route{http.MethodGet, mine("stacks")}
-	stackRoute        = route{http.MethodGet, mine("stacks", "{uuid}")}
-	deployStackRoute  = route{http.MethodPost, everyone("stacks")}
-	startStackRoute   = route{http.MethodPost, mine("stacks", "{uuid}", "start")}
-	stopStackRoute    = route{http.MethodPost, mine("stacks", "{uuid}", "stop")}
-	restartStackRoute = route{http.MethodPost, mine("stacks", "{uuid}", "restart")}
-	deleteStackRoute  = route{http.MethodDelete, mine("stacks", "{uuid}")}
-
-	myFilesRoute             = route{http.MethodGet, myFilesPath}
-	deleteMyFileRoute        = route{http.MethodDelete, myFilesPath + "/{uuid}"}
-	everyonesFilesRoute      = route{http.MethodGet, everyonesFilePath}
-	deleteEveryonesFileRoute = route{http.MethodDelete, everyonesFilePath + "/{uuid}"}
-	uploadRoute              = route{http.MethodPost, file.UploadRoute}
+	listStacks   = routed(http.MethodGet, "stacks")
+	readStack    = routed(http.MethodGet, "stacks", "{uuid}")
+	deployStack  = routed(http.MethodPost, "stacks")
+	startStack   = routed(http.MethodPost, "stacks", "{uuid}", "start")
+	stopStack    = routed(http.MethodPost, "stacks", "{uuid}", "stop")
+	restartStack = routed(http.MethodPost, "stacks", "{uuid}", "restart")
+	deleteStack  = routed(http.MethodDelete, "stacks", "{uuid}")
 )
 
-// Workloads is how the app reaches one's own workload: VMs and their
-// snapshots, and the containers, images, networks, volumes and stacks of
-// Docker VMs.
+// Workloads is how the app reaches the workload, one's own and everybody's:
+// VMs and their snapshots, and the containers, images, networks, volumes
+// and stacks of Docker VMs.
 type Workloads struct {
 	workspace *Workspace
 }
@@ -97,24 +118,13 @@ func NewWorkloads(workspace *Workspace) *Workloads {
 	return &Workloads{workspace: workspace}
 }
 
-// Client is a client of one's own workload in the context the app talks to,
-// signed in.
-func (w *Workloads) Client(ctx context.Context) (*workload.Client, error) {
+// Client is a client of the workload in the context the app talks to,
+// signed in, asking the way w.
+func (w *Workloads) Client(ctx context.Context, way Way) (*workload.Client, error) {
 	client, err := w.workspace.Client(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return workload.NewClient(client, workload.Mine), nil
-}
-
-// mine is the route of one's own under the workload's.
-func mine(segments ...string) string {
-	return mineRoot + "/" + strings.Join(segments, "/")
-}
-
-// everyone is the route of anybody's under the workload's, which is where
-// one's own things are created.
-func everyone(segments ...string) string {
-	return everyoneRoot + "/" + strings.Join(segments, "/")
+	return workload.NewClient(client, way.audience()), nil
 }

@@ -98,6 +98,17 @@ func public(name string, kind LinkKind, path string, audiences ...Audience) Link
 	return Link{Name: name, Kind: kind, Site: SiteWeb, Path: path, Audiences: audiences}
 }
 
+// attending is what it takes to take an exam, or to go on with an attempt at
+// one, as a row of the attempt names it.
+var attending = &Permit{Permission: "exams.attend", Record: "exam_uuid", Owner: "exam_author_uuid"}
+
+// taking is link, offered to whoever may attend the exam it is of.
+func taking(link Link) Link {
+	link.Permit = attending
+
+	return link
+}
+
 // spamActions mark what is at path as spam, or as not spam, each offered of
 // what is not that yet. The estate's spam detector learns from both.
 func spamActions(things, path string) []Action {
@@ -355,7 +366,8 @@ var learning = []Definition{
 		Table:   columns(`{{.correlation_uuid}}`, `{{.language_code}}`, flattened("title", 40), `{{.questions}}`, `{{.passing_score}}%`, `{{default "unlimited" .attempts_left}}`, `{{default "" .in_progress_uuid}}`),
 		Headers: map[string]string{"language_code": "LANGUAGE", "passing_score": "PASSING SCORE", "in_progress_uuid": "IN PROGRESS"},
 		App: App{
-			Table: columns(flattened("title", 50), `{{.language_code}}`, `{{.questions}}`, `{{.passing_score}}%`, `{{default "unlimited" .attempts_left}}`, `{{if .in_progress_uuid}}yes{{end}}`),
+			Permit: attending,
+			Table:  columns(flattened("title", 50), `{{.language_code}}`, `{{.questions}}`, `{{.passing_score}}%`, `{{default "unlimited" .attempts_left}}`, `{{if .in_progress_uuid}}yes{{end}}`),
 			Links: []Link{
 				public("Continue your attempt", LinkPublic, `{{with .in_progress_uuid}}/{{$.language_code}}/exams/attempts/{{.}}{{end}}`),
 				public("Start the exam", LinkPublic, `{{with .in_progress_uuid}}{{else}}/{{.language_code}}/exams/{{.correlation_uuid}}{{end}}`),
@@ -383,6 +395,7 @@ var learning = []Definition{
 				Title:   "Finish attempt",
 				Confirm: "Finish this attempt? The questions you haven't answered stay unanswered, and the attempt is graded on what you did answer. You can't go back to it.",
 				When:    `{{eq .status "in_progress"}}`,
+				Permit:  attending,
 			},
 		},
 		Filters: []Filter{
@@ -396,7 +409,7 @@ var learning = []Definition{
 			Table: columns(flattened("exam_title", 40), fullName, `{{.status}}`, `{{default "" .score}}`, `{{ago .started_at}}`, `{{ago .finished_at}}`),
 			Links: []Link{
 				show("View", `/dashboard/exam-attempts/{{.uuid}}`, AudienceEveryone),
-				public("Resume", LinkPublic, `{{if eq .status "in_progress"}}/{{.language_code}}/exams/attempts/{{.uuid}}{{end}}`, AudienceMine),
+				taking(public("Resume", LinkPublic, `{{if eq .status "in_progress"}}/{{.language_code}}/exams/attempts/{{.uuid}}{{end}}`, AudienceMine)),
 				show("View", `{{if ne .status "in_progress"}}/dashboard/exam-attempts/{{.uuid}}{{end}}`, AudienceMine),
 				public("View your license", LinkPublic, `{{with .license_uuid}}/license/{{.}}{{end}}`, AudienceMine),
 			},

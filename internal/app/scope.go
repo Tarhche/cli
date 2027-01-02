@@ -139,6 +139,8 @@ func (a *app) notify(said fluidui.ToastOptions) {
 		a.ui.AnnounceAccessibility(strings.Join(slices.DeleteFunc([]string{said.Title, said.Description}, func(part string) bool { return len(part) == 0 }), ": "), said.Variant == fluidui.Destructive)
 
 		if a.toaster != nil {
+			said.Title, said.Description = drawn(said.Title), drawn(said.Description)
+
 			_, err := a.toaster.Add(said)
 			a.check("notifying", err)
 		}
