@@ -15,10 +15,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// asked calls a function of an object the way COM does, by its place in its
-// table.
+// asked calls a function of an object the way COM does, by its place in the
+// table that the object starts with the address of.
+//
+//go:uintptrescapes
 func asked(this uintptr, place int, arguments ...uintptr) uintptr {
-	table := **(**[12]uintptr)(unsafe.Pointer(&this))
+	table := ***(***[12]uintptr)(unsafe.Pointer(&this))
 	result, _, _ := syscall.SyscallN(table[place], append([]uintptr{this}, arguments...)...)
 
 	return uintptr(uint32(result))
