@@ -357,10 +357,10 @@ func TestLogFollower(t *testing.T) {
 			every: time.Millisecond,
 		}
 
-		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, false, false), "closed")
+		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, everyLine, false), "closed")
 
 		follower.write = lineWriter(failing{}, failing{}, false)
-		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, false, false), "closed")
+		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, everyLine, false), "closed")
 	})
 
 	t.Run("a line that cannot be written while following stops it", func(t *testing.T) {
@@ -380,7 +380,7 @@ func TestLogFollower(t *testing.T) {
 			every: time.Millisecond,
 		}
 
-		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, false, true), "closed")
+		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, everyLine, true), "closed")
 	})
 
 	t.Run("what cannot be read at first is an error", func(t *testing.T) {
@@ -392,7 +392,21 @@ func TestLogFollower(t *testing.T) {
 			},
 		}
 
-		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, false, true), "gone")
+		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, everyLine, true), "gone")
+	})
+
+	t.Run("that there are older lines that cannot be said stops it", func(t *testing.T) {
+		t.Parallel()
+
+		follower := &logFollower{
+			read: func(context.Context, workload.LogsQuery) (workload.Logs, error) {
+				return workload.Logs{Items: []workload.LogLine{{Line: "a"}}, Next: "older"}, nil
+			},
+			write: lineWriter(&bytes.Buffer{}, &bytes.Buffer{}, false),
+			older: (&logFlags{}).older(failing{}),
+		}
+
+		assert.EqualError(t, follower.run(context.Background(), workload.LogsQuery{}, 1, false), "closed")
 	})
 
 	t.Run("an interrupt stops the wait", func(t *testing.T) {
@@ -517,5 +531,5 @@ func TestLogFollowerInterrupted(t *testing.T) {
 		every: time.Hour,
 	}
 
-	assert.ErrorIs(t, follower.run(ctx, workload.LogsQuery{}, false, true), context.Canceled)
+	assert.ErrorIs(t, follower.run(ctx, workload.LogsQuery{}, everyLine, true), context.Canceled)
 }

@@ -123,10 +123,6 @@ type CreateVMRequest struct {
 	// LifetimeSeconds is how long it is kept before it is deleted; zero
 	// keeps it until somebody deletes it.
 	LifetimeSeconds int64 `json:"lifetime_seconds"`
-
-	// SnapshotUUID makes it from one of one's snapshots, whose kind and
-	// image it takes, and whose disk it is given at least.
-	SnapshotUUID string `json:"snapshot_uuid,omitempty"`
 }
 
 // UpdateVMRequest is what changes of a VM: what it leaves out stays as it

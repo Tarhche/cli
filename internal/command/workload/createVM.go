@@ -27,7 +27,7 @@ const (
 )
 
 // createVMCommand creates a VM: a machine booting an image, or a Docker VM,
-// which containers and stacks run in.
+// which containers and stacks run in, or either from a snapshot.
 type createVMCommand struct {
 	cli   *command.Cli
 	flags *console.FlagSet
@@ -44,6 +44,7 @@ type createVMCommand struct {
 	lifetime       time.Duration
 	persistentDisk bool
 	snapshot       string
+	allUsers       bool
 }
 
 func newCreateVMCommand(cli *command.Cli) *createVMCommand {
@@ -76,7 +77,8 @@ func (c *createVMCommand) Configure(flags *console.FlagSet) {
 	console.Var(flags, &c.egress, console.Long("egress"), "whether it reaches the internet: allow or deny.", console.Default(workload.Allow))
 	console.Var(flags, &c.lifetime, console.Long("lifetime"), "how long it is kept before it is deleted, as 2h; kept until it is deleted when it is not given.")
 	console.Var(flags, &c.persistentDisk, console.Long("persistent-disk"), "keeps what is written to its disk across a stop and a start.", console.Default(true))
-	console.Var(flags, &c.snapshot, console.Long("from-snapshot"), "makes it from one of one's snapshots, whose kind and image it takes.")
+	console.Var(flags, &c.snapshot, console.Long("from-snapshot"), "makes it from a snapshot, whose kind and image it takes.")
+	console.Var(flags, &c.allUsers, console.Long("all-users"), "finds the snapshot among everybody's, and makes the VM its owner's.", console.Short("A"))
 }
 
 func (c *createVMCommand) Run(ctx context.Context) console.ExitStatus {
@@ -88,16 +90,38 @@ func (c *createVMCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	client, err := clientOf(ctx, c.cli, false)
+	if c.allUsers && len(c.snapshot) == 0 {
+		return usageError(c.flags, "--all-users is of a snapshot: give it with --from-snapshot")
+	}
+
+	client, err := clientOf(ctx, c.cli, c.allUsers)
 	if err != nil {
 		return err
 	}
 
+	var vm workload.VMManifest
+	if len(c.snapshot) > 0 {
+		vm, err = c.restore(ctx, client)
+	} else {
+		vm, err = c.create(ctx, client)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	_, err = fmt.Fprintln(c.cli.Out, vm.Metadata.UUID)
+
+	return err
+}
+
+// create makes a VM of the kind and image asked for.
+func (c *createVMCommand) create(ctx context.Context, client *workload.Client) (workload.VMManifest, error) {
 	request := workload.CreateVMRequest{
 		Name:            c.name,
 		Kind:            workload.KindMachine,
 		Image:           c.image,
-		Ports:           c.ports,
+		Ports:           c.published(),
 		Network:         workload.Network{Ingress: c.ingress, Egress: c.egress},
 		PersistentDisk:  c.persistentDisk,
 		LifetimeSeconds: int64(c.lifetime / time.Second),
@@ -107,38 +131,41 @@ func (c *createVMCommand) run(ctx context.Context) error {
 		request.Kind = workload.KindDocker
 	}
 
-	if len(c.snapshot) > 0 {
-		snapshot, err := client.FindSnapshot(ctx, c.snapshot)
-		if err != nil {
-			return err
-		}
-
-		request.SnapshotUUID = snapshot.Metadata.UUID
-		request.Kind = workload.KindMachine
-
-		if snapshot.Docker {
-			request.Kind = workload.KindDocker
-		}
-	}
-
-	request.Resources = c.resources(request.Kind, len(request.SnapshotUUID) > 0)
+	request.Resources = c.resources(request.Kind, false)
 
 	if len(request.Name) == 0 {
 		request.Name = madeUpName(request.Kind, request.Image)
 	}
 
-	if request.Ports == nil {
-		request.Ports = []uint{}
-	}
+	return client.CreateVM(ctx, request)
+}
 
-	vm, err := client.CreateVM(ctx, request)
+// restore makes a VM from the snapshot asked for, of its kind and with its
+// disk unless it is given more.
+func (c *createVMCommand) restore(ctx context.Context, client *workload.Client) (workload.VMManifest, error) {
+	snapshot, err := client.FindSnapshot(ctx, c.snapshot)
 	if err != nil {
-		return err
+		return workload.VMManifest{}, err
 	}
 
-	_, err = fmt.Fprintln(c.cli.Out, vm.Metadata.UUID)
+	kind := workload.KindMachine
+	if snapshot.Docker {
+		kind = workload.KindDocker
+	}
 
-	return err
+	return client.RestoreSnapshot(ctx, snapshot.Metadata.UUID, workload.RestoreSnapshotRequest{
+		Name:            orDefault(c.name, madeUpName(kind, "")),
+		Resources:       c.resources(kind, true),
+		Ports:           c.published(),
+		Network:         workload.Network{Ingress: c.ingress, Egress: c.egress},
+		PersistentDisk:  c.persistentDisk,
+		LifetimeSeconds: int64(c.lifetime / time.Second),
+	})
+}
+
+// published are the ports the flags publish, none rather than nothing.
+func (c *createVMCommand) published() []uint {
+	return append([]uint{}, c.ports...)
 }
 
 // resources are what the flags give a VM of kind, and what its kind is

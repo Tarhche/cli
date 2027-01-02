@@ -10,12 +10,13 @@ import (
 	"github.com/Tarhche/cli/internal/command"
 )
 
-// createSnapshotCommand takes a snapshot of one's own VM's disk.
+// createSnapshotCommand takes a snapshot of a VM's disk.
 type createSnapshotCommand struct {
 	cli   *command.Cli
 	flags *console.FlagSet
 
-	name string
+	name     string
+	allUsers bool
 
 	// now is when the snapshot is taken, which names one given no name.
 	now func() time.Time
@@ -41,6 +42,7 @@ func (c *createSnapshotCommand) Configure(flags *console.FlagSet) {
 	c.flags = flags
 
 	console.Var(flags, &c.name, console.Long("name"), "the snapshot's name; the VM's and when it was taken when it is not given.")
+	defineAllUsers(flags, &c.allUsers)
 }
 
 func (c *createSnapshotCommand) Run(ctx context.Context) console.ExitStatus {
@@ -52,7 +54,7 @@ func (c *createSnapshotCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	client, err := clientOf(ctx, c.cli, false)
+	client, err := clientOf(ctx, c.cli, c.allUsers)
 	if err != nil {
 		return err
 	}

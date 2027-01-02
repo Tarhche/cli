@@ -56,7 +56,7 @@ func (c *showContainerLogsCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	query, hidden, err := c.logs.query(c.flags, time.Now())
+	query, tail, err := c.logs.query(c.flags, time.Now())
 	if err != nil {
 		return err
 	}
@@ -84,8 +84,9 @@ func (c *showContainerLogsCommand) run(ctx context.Context) error {
 		},
 		ended: end.ended,
 		write: lineWriter(c.cli.Out, c.cli.Err, c.logs.timestamps),
+		older: c.logs.older(c.cli.Err),
 		every: c.every,
 	}
 
-	return follower.run(ctx, query, hidden, c.logs.follow)
+	return follower.run(ctx, query, tail, c.logs.follow)
 }

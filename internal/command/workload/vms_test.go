@@ -118,51 +118,73 @@ func TestCreateVMCommand(t *testing.T) {
 		}, sentJSON(t, fake, http.MethodPost, everyone+"/vms"))
 	})
 
-	t.Run("a vm made from a snapshot takes its kind, and its disk unless it is given more", func(t *testing.T) {
+	t.Run("a vm made from a snapshot is of its kind, with its disk unless it is given more", func(t *testing.T) {
 		t.Parallel()
 
 		docker := before.With("docker", true)
+		restored := mine + "/snapshots/" + snapshotBefore + "/vms"
 		fake := workloadtest.New().
 			On(http.MethodGet, mine+"/snapshots/"+snapshotBefore, http.StatusOK, docker).
-			On(http.MethodPost, everyone+"/vms", http.StatusCreated, web)
+			On(http.MethodPost, restored, http.StatusCreated, web)
 		h := harnessOf(t, fake)
 
-		assert.Equal(t, console.ExitSuccess, h.Run(newCreateVMCommand(h.Cli), "--from-snapshot", snapshotBefore, "-m", "1g"))
+		assert.Equal(t, console.ExitSuccess, h.Run(newCreateVMCommand(h.Cli), "--from-snapshot", snapshotBefore, "-m", "1g", "--lifetime", "2h"))
+		assert.Equal(t, vmWeb+"\n", h.Out.String())
 
-		body := sentJSON(t, fake, http.MethodPost, everyone+"/vms")
-		assert.Equal(t, "docker", body["kind"])
-		assert.Equal(t, snapshotBefore, body["snapshot_uuid"])
-		assert.Equal(t, map[string]any{"cpus": float64(1), "memory": float64(1 << 30), "disk": float64(0)}, body["resources"])
+		body := sentJSON(t, fake, http.MethodPost, restored)
 		assert.Regexp(t, `^docker-[a-z2-7]{4}$`, body["name"])
+		delete(body, "name")
+		assert.Equal(t, map[string]any{
+			"resources":        map[string]any{"cpus": float64(1), "memory": float64(1 << 30), "disk": float64(0)},
+			"ports":            []any{},
+			"network":          map[string]any{"ingress": "allow", "egress": "allow"},
+			"persistent_disk":  true,
+			"lifetime_seconds": float64(7200),
+		}, body)
 	})
 
-	t.Run("a machine from a snapshot of a machine, given a disk", func(t *testing.T) {
+	t.Run("a vm made from anybody's snapshot, named and given a disk and a port", func(t *testing.T) {
 		t.Parallel()
 
+		restored := everyone + "/snapshots/" + snapshotBefore + "/vms"
 		fake := workloadtest.New().
-			On(http.MethodGet, mine+"/snapshots", http.StatusOK, workloadtest.Page(before)).
-			On(http.MethodPost, everyone+"/vms", http.StatusCreated, box)
+			On(http.MethodGet, everyone+"/snapshots", http.StatusOK, workloadtest.Page(before)).
+			On(http.MethodPost, restored, http.StatusCreated, box)
 		h := harnessOf(t, fake)
 
-		assert.Equal(t, console.ExitSuccess, h.Run(newCreateVMCommand(h.Cli), "--docker", "--from-snapshot", "before", "--disk", "10g"))
+		assert.Equal(t, console.ExitSuccess, h.Run(newCreateVMCommand(h.Cli), "-A", "--from-snapshot", "before", "--name", "again", "--disk", "10g", "-p", "80"))
 
-		body := sentJSON(t, fake, http.MethodPost, everyone+"/vms")
-		assert.Equal(t, "machine", body["kind"])
-		assert.InDelta(t, float64(10<<30), body["resources"].(map[string]any)["disk"], 0)
-		assert.Regexp(t, `^machine-[a-z2-7]{4}$`, body["name"])
+		body := sentJSON(t, fake, http.MethodPost, restored)
+		assert.Equal(t, "again", body["name"])
+		assert.Equal(t, []any{float64(80)}, body["ports"])
+		assert.Equal(t, map[string]any{"cpus": float64(1), "memory": float64(128 << 20), "disk": float64(10 << 30)}, body["resources"])
 	})
 
 	t.Run("a snapshot that is not there, or a vm refused, is an error", func(t *testing.T) {
 		t.Parallel()
 
+		refused := workloadtest.Refused(map[string]string{"resources.memory": "too small: 128 MiB at least"})
 		fake := workloadtest.New().
-			On(http.MethodGet, mine+"/snapshots", http.StatusOK, workloadtest.Page()).
-			On(http.MethodPost, everyone+"/vms", http.StatusBadRequest, workloadtest.Refused(map[string]string{"resources.memory": "too small: 128 MiB at least"}))
+			On(http.MethodGet, mine+"/snapshots", http.StatusOK, workloadtest.Page(before)).
+			On(http.MethodPost, mine+"/snapshots/"+snapshotBefore+"/vms", http.StatusBadRequest, refused).
+			On(http.MethodPost, everyone+"/vms", http.StatusBadRequest, refused)
 		h := harnessOf(t, fake)
 
 		assert.Equal(t, console.ExitFailure, h.Run(newCreateVMCommand(h.Cli), "--from-snapshot", "after"))
+		assert.Equal(t, console.ExitFailure, h.Run(newCreateVMCommand(h.Cli), "--from-snapshot", "before", "-m", "1m"))
 		assert.Equal(t, console.ExitFailure, h.Run(newCreateVMCommand(h.Cli), "-m", "1m"))
-		assert.Equal(t, "Error: no such snapshot: after\nError: resources.memory: too small: 128 MiB at least\n", h.Err.String())
+		assert.Equal(t, "Error: no such snapshot: after\nError: resources.memory: too small: 128 MiB at least\nError: resources.memory: too small: 128 MiB at least\n", h.Err.String())
+	})
+
+	t.Run("anybody's of no snapshot is a usage error", func(t *testing.T) {
+		t.Parallel()
+
+		fake := workloadtest.New()
+		h := harnessOf(t, fake)
+
+		assert.Equal(t, console.ExitUsageError, h.Run(newCreateVMCommand(h.Cli), "-A"))
+		assert.Contains(t, h.Err.String(), "--all-users is of a snapshot: give it with --from-snapshot")
+		assert.Empty(t, fake.Requests())
 	})
 
 	t.Run("a size or a port that cannot be read is a usage error", func(t *testing.T) {

@@ -2,6 +2,7 @@ package workload
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -239,6 +240,25 @@ func TestRunContainerCommand(t *testing.T) {
 		assert.Equal(t, "failing\n", h.Err.String())
 	})
 
+	t.Run("an attached container's log is shown from its start, however much it wrote at once", func(t *testing.T) {
+		t.Parallel()
+
+		logs := mine + "/vms/" + vmWeb + "/containers/c-nginx/logs"
+		fake := workloadtest.New().
+			On(http.MethodPost, everyone+"/containers", http.StatusCreated, created(false)).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:01Z","line":"last"}],"next":"p1"}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:00Z","line":"first"}]}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[]}`).
+			On(http.MethodGet, mine+"/vms/"+vmWeb+"/containers/c-nginx", http.StatusOK, nginx.With("status.state", "completed").With("status.docker_status", "Exited (0) 1 second ago"))
+		h := harnessOf(t, fake)
+
+		cmd := newRunContainerCommand(h.Cli)
+		cmd.every = time.Millisecond
+
+		assert.Equal(t, console.ExitSuccess, h.Run(cmd, "nginx"), h.Err.String())
+		assert.Equal(t, "abcdef1234567890\nfirst\nlast\n", h.Out.String())
+	})
+
 	t.Run("an attached container that could not be made is an error", func(t *testing.T) {
 		t.Parallel()
 
@@ -428,7 +448,7 @@ func TestShowContainerLogsCommand(t *testing.T) {
 		assert.Equal(t, "2026-11-22T10:00:01.5Z oops\n", h.Err.String())
 
 		sent, _ := fake.Sent(http.MethodGet, logs)
-		assert.Equal(t, url.Values{"tail": {"10"}, "from": {"2026-11-22T09:00:00Z"}, "to": {time.Unix(1700000000, 0).Format(time.RFC3339Nano)}}, sent.Query)
+		assert.Equal(t, url.Values{"from": {"2026-11-22T09:00:00Z"}, "to": {time.Unix(1700000000, 0).Format(time.RFC3339Nano)}}, sent.Query)
 	})
 
 	t.Run("a log followed is read from where it ended, each line once, until the container ends", func(t *testing.T) {
@@ -437,7 +457,7 @@ func TestShowContainerLogsCommand(t *testing.T) {
 		fake := workloadtest.New().
 			On(http.MethodGet, mine+"/containers", http.StatusOK, workloadtest.Items(nginx)).
 			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:00Z","line":"one"},{"at":"2026-11-22T10:00:01Z","line":"two"}]}`).
-			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:01Z","line":"two"},{"at":"2026-11-22T10:00:01Z","line":"two again"},{"at":"2026-11-22T10:00:02Z","line":"three"}]}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:01Z","line":"two"},{"at":"2026-11-22T10:00:01Z","seq":1,"line":"two again"},{"at":"2026-11-22T10:00:02Z","line":"three"}]}`).
 			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:02Z","line":"three"}]}`).
 			On(http.MethodGet, mine+"/vms/"+vmWeb+"/containers/c-nginx", http.StatusNotFound, `{"code":"not_found"}`)
 		h := harnessOf(t, fake)
@@ -458,6 +478,91 @@ func TestShowContainerLogsCommand(t *testing.T) {
 		assert.Equal(t, []string{"", "2026-11-22T10:00:01Z", "2026-11-22T10:00:02Z", "2026-11-22T10:00:02Z"}, froms)
 	})
 
+	// pages are a log of five lines, two on a page, as the API answers it
+	// from its end back.
+	pages := func() *workloadtest.API {
+		return workloadtest.New().
+			On(http.MethodGet, mine+"/containers", http.StatusOK, workloadtest.Items(nginx)).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:04Z","line":"four"},{"at":"2026-11-22T10:00:05Z","line":"five"}],"next":"p2"}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:02Z","line":"two"},{"at":"2026-11-22T10:00:03Z","line":"three"}],"next":"p1"}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:01Z","line":"one"}]}`)
+	}
+
+	asked := func(fake *workloadtest.API) []string {
+		var befores []string
+
+		for _, r := range fake.Requests() {
+			if r.Path == logs {
+				befores = append(befores, r.Query.Get("before"))
+			}
+		}
+
+		return befores
+	}
+
+	t.Run("as many lines from its end as are asked for, page by page", func(t *testing.T) {
+		t.Parallel()
+
+		fake := pages()
+		h := harnessOf(t, fake)
+
+		assert.Equal(t, console.ExitSuccess, h.Run(newShowContainerLogsCommand(h.Cli), "--tail", "3", "nginx"))
+		assert.Equal(t, "three\nfour\nfive\n", h.Out.String())
+		assert.Equal(t, []string{"", "p2"}, asked(fake), "no more is read than is shown")
+		assert.Empty(t, h.Err.String())
+	})
+
+	t.Run("all of it when it is asked for", func(t *testing.T) {
+		t.Parallel()
+
+		fake := pages()
+		h := harnessOf(t, fake)
+
+		assert.Equal(t, console.ExitSuccess, h.Run(newShowContainerLogsCommand(h.Cli), "--tail", "all", "nginx"))
+		assert.Equal(t, "one\ntwo\nthree\nfour\nfive\n", h.Out.String())
+		assert.Equal(t, []string{"", "p2", "p1"}, asked(fake))
+	})
+
+	t.Run("the last lines when it is not said how many, and that there are older", func(t *testing.T) {
+		t.Parallel()
+
+		var items []string
+		for i := range 50 {
+			items = append(items, fmt.Sprintf(`{"at":"2026-11-22T10:00:00Z","seq":%d,"line":"line %d"}`, i, i))
+		}
+
+		fake := workloadtest.New().
+			On(http.MethodGet, mine+"/containers", http.StatusOK, workloadtest.Items(nginx)).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[`+strings.Join(items, ",")+`],"next":"p1"}`)
+		h := harnessOf(t, fake)
+
+		assert.Equal(t, console.ExitSuccess, h.Run(newShowContainerLogsCommand(h.Cli), "nginx"))
+		assert.Equal(t, 50, strings.Count(h.Out.String(), "\n"))
+		assert.Equal(t, []string{""}, asked(fake))
+		assert.Equal(t, "Only the last 50 lines are shown: --tail shows more, or all.\n", h.Err.String())
+	})
+
+	t.Run("more than a page written between two reads of a log followed is all shown", func(t *testing.T) {
+		t.Parallel()
+
+		fake := workloadtest.New().
+			On(http.MethodGet, mine+"/containers", http.StatusOK, workloadtest.Items(nginx)).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:01Z","line":"one"}]}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:02Z","line":"four"},{"at":"2026-11-22T10:00:03Z","line":"five"}],"next":"p2"}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:01Z","seq":1,"line":"two"},{"at":"2026-11-22T10:00:01Z","seq":2,"line":"three"}],"next":"p1"}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:00Z","line":"zero"},{"at":"2026-11-22T10:00:01Z","line":"one"}],"next":"p0"}`).
+			On(http.MethodGet, logs, http.StatusOK, `{"items":[{"at":"2026-11-22T10:00:03Z","line":"five"}]}`).
+			On(http.MethodGet, mine+"/vms/"+vmWeb+"/containers/c-nginx", http.StatusNotFound, `{"code":"not_found"}`)
+		h := harnessOf(t, fake)
+
+		cmd := newShowContainerLogsCommand(h.Cli)
+		cmd.every = time.Millisecond
+
+		assert.Equal(t, console.ExitSuccess, h.Run(cmd, "-f", "nginx"))
+		assert.Equal(t, "one\ntwo\nthree\nfour\nfive\n", h.Out.String())
+		assert.Equal(t, []string{"", "", "p2", "p1", "", ""}, asked(fake), "it is read back to the last line shown")
+	})
+
 	t.Run("--tail 0 follows what is written from now on", func(t *testing.T) {
 		t.Parallel()
 
@@ -474,8 +579,7 @@ func TestShowContainerLogsCommand(t *testing.T) {
 		assert.Equal(t, console.ExitSuccess, h.Run(cmd, "-f", "-n", "0", "nginx"))
 		assert.Equal(t, "new\n", h.Out.String())
 
-		sent := fake.Requests()
-		assert.Equal(t, "1", sent[1].Query.Get("tail"), "the last line is read to follow from")
+		assert.Empty(t, h.Err.String())
 	})
 
 	t.Run("a follow ends at --until", func(t *testing.T) {
