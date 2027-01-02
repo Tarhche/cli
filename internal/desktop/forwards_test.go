@@ -21,15 +21,26 @@ func TestForwards(t *testing.T) {
 	web := desktop.ForwardRequest{Target: desktop.Target{VM: "v-1", Container: "web"}, Port: 80, LocalPort: 8080}
 	ssh := desktop.ForwardRequest{Target: desktop.Target{VM: "v-1"}, Port: 22}
 
-	newForwards := func(t *testing.T) (*desktop.Forwards, *mock.Forwarder, *mock.Emitter, *desktop.Workspace) {
+	newForwards := func(t *testing.T) (*desktop.Forwards, *mock.Forwarder, chan desktop.ForwardStopped, *desktop.Workspace) {
 		t.Helper()
 
 		w, _ := newWorkspace(t, nil)
 		forwarder := &mock.Forwarder{}
-		emitter := mock.NewEmitter()
+		stopped := make(chan desktop.ForwardStopped, 8)
 		t.Cleanup(func() { forwarder.AssertExpectations(t) })
 
-		return desktop.NewForwards(context.Background(), w, forwarder, emitter), forwarder, emitter, w
+		return desktop.NewForwards(context.Background(), w, forwarder, func(s desktop.ForwardStopped) { stopped <- s }), forwarder, stopped, w
+	}
+
+	// quiet asserts that no forward was told to have stopped by itself.
+	quiet := func(t *testing.T, stopped chan desktop.ForwardStopped) {
+		t.Helper()
+
+		select {
+		case s := <-stopped:
+			t.Errorf("told that %q stopped", s.Forward.ID)
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 
 	// eventually waits until there are as many forwards as want.
@@ -60,7 +71,7 @@ func TestForwards(t *testing.T) {
 	t.Run("a forward stopped is forgotten, and not told of", func(t *testing.T) {
 		t.Parallel()
 
-		forwards, forwarder, emitter, w := newForwards(t)
+		forwards, forwarder, stopped, w := newForwards(t)
 		forward := mock.NewPortForward("127.0.0.1:8080")
 		forwarder.On("Forward", testify.Anything, w.Cli(), web).Return(forward, nil).Once()
 
@@ -71,29 +82,30 @@ func TestForwards(t *testing.T) {
 
 		eventually(t, forwards, 0)
 		assert.True(t, forward.IsStopped())
-		assert.True(t, emitter.Quiet())
+		quiet(t, stopped)
 	})
 
 	t.Run("a forward that stops by itself is forgotten and told of", func(t *testing.T) {
 		t.Parallel()
 
-		forwards, forwarder, emitter, w := newForwards(t)
+		forwards, forwarder, stopped, w := newForwards(t)
 		forward := mock.NewPortForward("127.0.0.1:8080")
 		forwarder.On("Forward", testify.Anything, w.Cli(), web).Return(forward, nil).Once()
 
 		started, err := forwards.Start(web)
 		require.NoError(t, err)
 
-		forward.Fail(errors.New("the VM stopped"))
+		gone := errors.New("the VM stopped")
+		forward.Fail(gone)
 
-		assert.Equal(t, mock.Event{Name: desktop.EventForwardStopped, Data: desktop.ForwardStopped{ID: started.ID, Error: "the VM stopped"}}, emitter.Next(t))
+		assert.Equal(t, desktop.ForwardStopped{Forward: started, Err: gone}, <-stopped)
 		assert.Empty(t, forwards.List())
 	})
 
 	t.Run("a forward that stops by itself without saying why is told of", func(t *testing.T) {
 		t.Parallel()
 
-		forwards, forwarder, emitter, w := newForwards(t)
+		forwards, forwarder, stopped, w := newForwards(t)
 		forward := mock.NewPortForward("127.0.0.1:8080")
 		forwarder.On("Forward", testify.Anything, w.Cli(), web).Return(forward, nil).Once()
 
@@ -102,7 +114,7 @@ func TestForwards(t *testing.T) {
 
 		forward.Fail(nil)
 
-		assert.Equal(t, mock.Event{Name: desktop.EventForwardStopped, Data: desktop.ForwardStopped{ID: started.ID}}, emitter.Next(t))
+		assert.Equal(t, desktop.ForwardStopped{Forward: started}, <-stopped)
 	})
 
 	t.Run("a port that cannot be forwarded is not", func(t *testing.T) {
@@ -143,7 +155,7 @@ func TestForwards(t *testing.T) {
 	t.Run("every forward is stopped as the app quits", func(t *testing.T) {
 		t.Parallel()
 
-		forwards, forwarder, emitter, w := newForwards(t)
+		forwards, forwarder, stopped, w := newForwards(t)
 		first, second := mock.NewPortForward("127.0.0.1:8080"), mock.NewPortForward("127.0.0.1:22")
 		second.CloseErr = errors.New("already closed")
 		forwarder.On("Forward", testify.Anything, w.Cli(), web).Return(first, nil).Once()
@@ -154,17 +166,17 @@ func TestForwards(t *testing.T) {
 		_, err = forwards.Start(ssh)
 		require.NoError(t, err)
 
-		assert.ErrorIs(t, forwards.ServiceShutdown(), second.CloseErr)
+		assert.ErrorIs(t, forwards.Close(), second.CloseErr)
 		assert.True(t, first.IsStopped())
 		assert.True(t, second.IsStopped())
 		eventually(t, forwards, 0)
-		assert.True(t, emitter.Quiet())
+		quiet(t, stopped)
 	})
 
 	t.Run("a context whose name cannot be said forwards nothing", func(t *testing.T) {
 		t.Parallel()
 
-		forwards := desktop.NewForwards(context.Background(), brokenWorkspace(t), &mock.Forwarder{}, mock.NewEmitter())
+		forwards := desktop.NewForwards(context.Background(), brokenWorkspace(t), &mock.Forwarder{}, func(desktop.ForwardStopped) {})
 
 		_, err := forwards.Start(web)
 
@@ -184,7 +196,7 @@ func TestForwards(t *testing.T) {
 			assert.IsType(t, &command.Cli{}, args.Get(1))
 		}).Return(mock.NewPortForward("127.0.0.1:8080"), nil)
 
-		_, err := desktop.NewForwards(ctx, w, forwarder, mock.NewEmitter()).Start(web)
+		_, err := desktop.NewForwards(ctx, w, forwarder, func(desktop.ForwardStopped) {}).Start(web)
 		require.NoError(t, err)
 
 		require.NoError(t, started.Err())

@@ -77,8 +77,8 @@ func keyed(d resource.Definition, a resource.Action) bool {
 	return len(d.BodyKey(a.Path, d.Key)) < len(d.Key)
 }
 
-// filtersOf are the filters the listings of a resource take, as the
-// frontend offers them.
+// filtersOf are the filters the listings of a resource take, as the app
+// offers them.
 func filtersOf(d resource.Definition) []ResourceFilter {
 	filters := make([]ResourceFilter, len(d.Filters))
 

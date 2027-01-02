@@ -8,18 +8,35 @@ import (
 	"github.com/Tarhche/cli/internal/workload"
 )
 
-// Abilities say which of the workload's pages and actions the session's
-// permissions allow, each kind's read off the routes the service asks it
+// Abilities say which of the workload's and the files' pages and actions the
+// session's permissions allow, each read off the routes they are asked
 // of, and its streams off the permissions a node opens them under: a hint of
 // what to offer, as the API and the nodes decide every request.
 type Abilities struct {
-	VMs        KindAbilities `json:"vms"`
-	Containers KindAbilities `json:"containers"`
-	Images     KindAbilities `json:"images"`
-	Networks   KindAbilities `json:"networks"`
-	Volumes    KindAbilities `json:"volumes"`
-	Stacks     KindAbilities `json:"stacks"`
-	Snapshots  KindAbilities `json:"snapshots"`
+	VMs        KindAbilities
+	Containers KindAbilities
+	Images     KindAbilities
+	Networks   KindAbilities
+	Volumes    KindAbilities
+	Stacks     KindAbilities
+	Snapshots  KindAbilities
+
+	Files FileAbilities
+}
+
+// FileAbilities say what may be done with the files uploaded to the estate:
+// one's own, and everybody's.
+type FileAbilities struct {
+	Mine           bool
+	DeleteMine     bool
+	Everyone       bool
+	DeleteEveryone bool
+	Upload         bool
+}
+
+// Any reports whether any files may be listed.
+func (f FileAbilities) Any() bool {
+	return f.Mine || f.Everyone
 }
 
 // KindAbilities say what may be done with one kind of the workload's; what
@@ -28,40 +45,40 @@ type KindAbilities struct {
 	// List is its page: listing them, and what the page needs beside, as an
 	// image's, a network's and a volume's needs one's VMs listed to choose
 	// the Docker VM they are in.
-	List bool `json:"list"`
+	List bool
 
 	// Show is reading one, which its own page is.
-	Show bool `json:"show"`
+	Show bool
 
 	// Create is making one: a VM created, a container run, a stack
 	// deployed, a snapshot taken of a VM, an image pulled, a network or a
 	// volume created.
-	Create bool `json:"create"`
+	Create bool
 
-	Start   bool `json:"start"`
-	Stop    bool `json:"stop"`
-	Restart bool `json:"restart"`
+	Start   bool
+	Stop    bool
+	Restart bool
 
 	// Update is changing one: a snapshot renamed.
-	Update bool `json:"update"`
+	Update bool
 
 	// Restore is, of a VM, replacing its disk with a snapshot's, chosen
 	// among its snapshots, and of a snapshot making a VM from it.
-	Restore bool `json:"restore"`
+	Restore bool
 
 	// Delete is deleting one, what needs it read first where something can.
-	Delete bool `json:"delete"`
+	Delete bool
 
 	// Logs is reading what it wrote, and Usage what it used and uses.
-	Logs  bool `json:"logs"`
-	Usage bool `json:"usage"`
+	Logs  bool
+	Usage bool
 
 	// Attach, Exec and Forward are the streams into it: a VM's own shell, a
 	// command run in it, and a connection to a port it publishes. A
 	// container is reached through its Docker VM's Exec alone.
-	Attach  bool `json:"attach"`
-	Exec    bool `json:"exec"`
-	Forward bool `json:"forward"`
+	Attach  bool
+	Exec    bool
+	Forward bool
 }
 
 // Abilities are which of the workload's pages and actions the session's
@@ -150,6 +167,13 @@ func abilitiesOf(granted access.Granted) Abilities {
 			Update:  may(renameSnapshotRoute),
 			Restore: may(restoreSnapshotRoute),
 			Delete:  may(deleteSnapshotRoute),
+		},
+		Files: FileAbilities{
+			Mine:           may(myFilesRoute),
+			DeleteMine:     may(deleteMyFileRoute),
+			Everyone:       may(everyonesFilesRoute),
+			DeleteEveryone: may(deleteEveryonesFileRoute),
+			Upload:         may(uploadRoute),
 		},
 	}
 }

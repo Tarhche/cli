@@ -10,13 +10,11 @@ services:
       - .:/app
       - go-modules:/go/pkg/mod
       - go-build:/root/.cache/go-build
-      - node-modules:/app/frontend/node_modules
 
 volumes:
   # the Go caches are shared by every checkout, worktrees among them, since
-  # Go keeps them safe to use at once; node_modules is each checkout's own.
+  # Go keeps them safe to use at once.
   go-modules:
     name: tarhche-cli-go-modules
   go-build:
     name: tarhche-cli-go-build
-  node-modules:

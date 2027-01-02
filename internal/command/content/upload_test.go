@@ -15,6 +15,7 @@ import (
 
 	"github.com/Tarhche/cli/internal/command"
 	"github.com/Tarhche/cli/internal/command/commandtest"
+	"github.com/Tarhche/cli/internal/file"
 )
 
 // uploaded is a file the uploads API was sent.
@@ -38,7 +39,7 @@ func (u *uploads) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	u.lock.Lock()
 	defer u.lock.Unlock()
 
-	if r.Method != http.MethodPost || r.URL.Path != uploadRoute || r.Header.Get("Authorization") != "Bearer "+commandtest.Token {
+	if r.Method != http.MethodPost || r.URL.Path != file.UploadRoute || r.Header.Get("Authorization") != "Bearer "+commandtest.Token {
 		rw.WriteHeader(http.StatusNotFound)
 
 		return
@@ -143,7 +144,7 @@ func TestUploadCommand(t *testing.T) {
 	t.Run("what the api refuses", func(t *testing.T) {
 		t.Parallel()
 
-		h := harness(t, newFakeAPI(map[string][]reply{"POST " + uploadRoute: answered(http.StatusBadRequest, `{"errors":{"size":"exceeds_limit"}}`)}))
+		h := harness(t, newFakeAPI(map[string][]reply{"POST " + file.UploadRoute: answered(http.StatusBadRequest, `{"errors":{"size":"exceeds_limit"}}`)}))
 
 		status := h.Run(newUploadCommand(h.Cli, "tarhche file"), filesOf(t, map[string]string{"big.bin": "big"}, "big.bin")...)
 
@@ -161,19 +162,6 @@ func TestUploadCommand(t *testing.T) {
 
 		assert.Equal(t, console.ExitFailure, status)
 		assert.Contains(t, h.Err.String(), "reading the answer")
-	})
-
-	t.Run("a file that is gone before it is sent", func(t *testing.T) {
-		t.Parallel()
-
-		path := filesOf(t, map[string]string{"a.txt": "a"}, "a.txt")[0]
-
-		form, err := newUploadForm(path)
-		require.NoError(t, err)
-		require.NoError(t, os.Remove(path))
-
-		_, err = form.open()
-		assert.ErrorIs(t, err, os.ErrNotExist)
 	})
 
 	t.Run("no file is a usage error", func(t *testing.T) {

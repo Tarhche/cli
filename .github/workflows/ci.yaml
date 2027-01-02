@@ -100,42 +100,32 @@ jobs:
           path: coverage.out
           if-no-files-found: error
 
-  frontend:
-    name: Frontend
-    runs-on: ubuntu-latest
+  # Something dragged out of the window goes through each system's own
+  # interface, which only that system has to test with.
+  dragout:
+    name: Go test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos, windows]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-go@v7
         with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          go-version-file: go.mod
 
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-
-      # The UI the binaries embed, which the build jobs download.
-      - uses: actions/upload-artifact@v7
-        with:
-          name: frontend
-          path: frontend/dist
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
+      - name: go test
+        env:
+          CGO_ENABLED: 0
+        run: go test -tags purego ./internal/dragout
 
   build:
     name: Build (${{ matrix.platform }})
-    needs: frontend
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -160,11 +150,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: frontend
-          path: frontend/dist
-
       - name: go build
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -173,6 +158,67 @@ jobs:
           go build -trimpath -tags purego,production \
             -ldflags "-s -w -X github.com/Tarhche/cli/internal/version.Version=${GITHUB_SHA::7}" \
             -o "dist/tarhche_${GOOS}_${GOARCH}$(go env GOEXE)" ./cmd/tarhche
+
+  # The phone apps, which need each system's own tools. Neither is signed for
+  # a store: the Android one, with a key made for the run, can be installed on
+  # a phone, and the iOS one runs on a Mac's Simulator.
+  phone:
+    name: Phone app (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-latest
+          - platform: ios
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-java@v6
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android's build tools
+        if: matrix.platform == 'android'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" > /dev/null
+
+      # The wails3 of the Wails the app is built with.
+      - name: Install wails3
+        env:
+          CGO_ENABLED: 0
+        run: go install -tags purego "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{ .Version }}' github.com/wailsapp/wails/v3)"
+
+      - name: Build
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: ./scripts/phone.sh "$PLATFORM" "${GITHUB_SHA::7}"
+
+      - name: Pack the Simulator's app
+        if: matrix.platform == 'ios'
+        run: ditto -c -k --keepParent bin/Tarhche-ios.app bin/tarhche-simulator.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: |
+            bin/*.apk
+            bin/*.aab
+            bin/tarhche-simulator.zip
+          if-no-files-found: error
+          retention-days: 7
 
   docker:
     name: Docker image
@@ -237,12 +283,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
       - uses: docker/setup-buildx-action@v4
 

@@ -86,6 +86,11 @@ func (c *Client) Stacks(ctx context.Context, vmUUID string) ([]StackManifest, er
 	return api.All[StackManifest](ctx, c.api, c.path("stacks"), narrowed(vmUUID))
 }
 
+// StackPage is one page of the stacks; the first is 1.
+func (c *Client) StackPage(ctx context.Context, page uint) (api.Page[StackManifest], error) {
+	return api.List[StackManifest](ctx, c.api, c.path("stacks"), nil, page)
+}
+
 // Stack is the stack of uuid.
 func (c *Client) Stack(ctx context.Context, uuid string) (StackManifest, error) {
 	var stack StackManifest

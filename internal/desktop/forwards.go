@@ -16,14 +16,14 @@ import (
 
 // ForwardRequest is a port of a workload to forward to the host.
 type ForwardRequest struct {
-	Target Target `json:"target"`
+	Target Target
 
 	// Port is the workload's port: one a VM publishes, or a container's.
-	Port uint16 `json:"port"`
+	Port uint16
 
 	// LocalPort is the port on the host it is forwarded to; zero takes any
 	// free one.
-	LocalPort uint16 `json:"local_port"`
+	LocalPort uint16
 }
 
 // PortForward is a port being forwarded.
@@ -47,36 +47,42 @@ type Forwarder interface {
 	Forward(ctx context.Context, cli *command.Cli, request ForwardRequest) (PortForward, error)
 }
 
-// Forward is a port being forwarded, as the frontend lists it.
+// Forward is a port being forwarded, as the app lists it.
 type Forward struct {
-	ID string `json:"id"`
+	ID string
 
 	// Context is the context it was forwarded through.
-	Context string `json:"context"`
-	Target  Target `json:"target"`
-	Port    uint16 `json:"port"`
+	Context string
+	Target  Target
+	Port    uint16
 
 	// Address is where it listens on the host.
-	Address   string    `json:"address"`
-	StartedAt time.Time `json:"started_at"`
+	Address   string
+	StartedAt time.Time
 }
 
-// Forwards is how the frontend forwards ports of workloads to the host: it
-// starts, lists and stops them, and is told of one that stopped by itself
-// in an EventForwardStopped.
+// ForwardStopped is a port forward that stopped without being asked to, and
+// why, when it said why.
+type ForwardStopped struct {
+	Forward Forward
+	Err     error
+}
+
+// Forwards is how the app forwards ports of workloads to the host: it
+// starts, lists and stops them, and tells of one that stopped by itself.
 type Forwards struct {
 	ctx       context.Context
 	workspace *Workspace
 	forwarder Forwarder
-	emitter   Emitter
+	tell      func(ForwardStopped)
 
 	next     atomic.Uint64
 	lock     sync.Mutex
 	forwards map[string]*forwarding
 }
 
-// forwarding is a port being forwarded, and whether the frontend stopped
-// it.
+// forwarding is a port being forwarded, and whether it was asked to
+// stop.
 type forwarding struct {
 	Forward
 
@@ -86,14 +92,14 @@ type forwarding struct {
 }
 
 // NewForwards is the port forward service of workspace: every forward
-// lasts at most as long as ctx, is started by forwarder, and is heard of
-// through emitter.
-func NewForwards(ctx context.Context, workspace *Workspace, forwarder Forwarder, emitter Emitter) *Forwards {
+// lasts at most as long as ctx and is started by forwarder, and tell is told
+// of one that stopped by itself.
+func NewForwards(ctx context.Context, workspace *Workspace, forwarder Forwarder, tell func(ForwardStopped)) *Forwards {
 	return &Forwards{
 		ctx:       ctx,
 		workspace: workspace,
 		forwarder: forwarder,
-		emitter:   emitter,
+		tell:      tell,
 		forwards:  make(map[string]*forwarding),
 	}
 }
@@ -170,8 +176,8 @@ func (f *Forwards) Stop(id string) error {
 	return stopping.forward.Close()
 }
 
-// ServiceShutdown stops every forward as the app quits.
-func (f *Forwards) ServiceShutdown() error {
+// Close stops every forward, as the app quits.
+func (f *Forwards) Close() error {
 	f.lock.Lock()
 	forwards := make([]*forwarding, 0, len(f.forwards))
 	for _, forwarding := range f.forwards {
@@ -189,7 +195,7 @@ func (f *Forwards) ServiceShutdown() error {
 	return errors.Join(stopping...)
 }
 
-// watch forgets a forward once it stops, and tells the frontend when it
+// watch forgets a forward once it stops, and tells of it when it
 // stopped by itself.
 func (f *Forwards) watch(watched *forwarding) {
 	err := watched.forward.Wait()
@@ -204,10 +210,5 @@ func (f *Forwards) watch(watched *forwarding) {
 		return
 	}
 
-	stopped := ForwardStopped{ID: watched.ID}
-	if err != nil {
-		stopped.Error = err.Error()
-	}
-
-	f.emitter.Emit(EventForwardStopped, stopped)
+	f.tell(ForwardStopped{Forward: watched.Forward, Err: err})
 }

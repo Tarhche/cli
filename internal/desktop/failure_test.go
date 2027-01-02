@@ -1,14 +1,12 @@
 package desktop_test
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/Tarhche/cli/internal/access"
 	"github.com/Tarhche/cli/internal/api"
@@ -88,11 +86,6 @@ func TestFailureOf(t *testing.T) {
 			want: desktop.Failure{Message: `permission denied: this needs the "self.workload.vms.exec" permission, which none of your roles gives you`, Denied: true, Permission: "self.workload.vms.exec"},
 		},
 		{
-			name: "what the desktop cannot do yet says so",
-			err:  fmt.Errorf("terminals are %w", desktop.ErrUnavailable),
-			want: desktop.Failure{Message: "terminals are not available yet", Unavailable: true},
-		},
-		{
 			name: "what the desktop refuses is its fields",
 			err:  desktop.InvalidError{Fields: map[string]string{"json": "it is not valid JSON"}},
 			want: desktop.Failure{Message: "json: it is not valid JSON", Fields: map[string]string{"json": "it is not valid JSON"}},
@@ -106,17 +99,4 @@ func TestFailureOf(t *testing.T) {
 			assert.Equal(t, c.want, desktop.FailureOf(c.err))
 		})
 	}
-}
-
-func TestMarshalError(t *testing.T) {
-	t.Parallel()
-
-	t.Run("an error is written as its failure", func(t *testing.T) {
-		t.Parallel()
-
-		var got desktop.Failure
-		require.NoError(t, json.Unmarshal(desktop.MarshalError(&api.Error{StatusCode: http.StatusNotFound, Code: "not_found"}), &got))
-
-		assert.Equal(t, desktop.Failure{Message: "not found", Status: http.StatusNotFound, Code: "not_found"}, got)
-	})
 }

@@ -20,10 +20,10 @@ import (
 // a cell shows as nothing.
 const noValue = "<no value>"
 
-// Resources is how the frontend reaches what the dashboard manages beside
+// Resources is how the app reaches what the dashboard manages beside
 // the workload, each kind as package resource describes it: its generic
 // pages are built from whatever definitions the session's permissions
-// allow. Whose things are asked for is the frontend's to say: one's own,
+// allow. Whose things are asked for is the page's to say: one's own,
 // unless everybody's are asked for or one's own are not served, as the
 // commands do. What needs a form of the web dashboard's, making something
 // or changing it, is a link to that page of the context's website, as is
@@ -39,58 +39,58 @@ func NewResources(workspace *Workspace, definitions func() []resource.Definition
 	return &Resources{workspace: workspace, definitions: definitions}
 }
 
-// ResourceDefinition is a kind of resource as the frontend builds its pages
-// from it.
+// ResourceDefinition is a kind of resource as the app builds its pages from
+// it.
 type ResourceDefinition struct {
-	Name        string `json:"name"`
-	Plural      string `json:"plural"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Section     string `json:"section"`
+	Name        string
+	Plural      string
+	Title       string
+	Description string
+	Section     string
 
 	// Key are the fields that identify one, in order.
-	Key []string `json:"key"`
+	Key []string
 
 	// Audiences are whose things the session may list of it, one's own
 	// (mine) first, then everybody's (everyone).
-	Audiences []string `json:"audiences"`
+	Audiences []string
 
 	// Spam says the session may list what was taken for spam of it, which
 	// is everybody's and in no other listing.
-	Spam bool `json:"spam"`
+	Spam bool
 
 	// Mine are what the session may ask of one's own, and Everyone what it
 	// may ask of everybody's.
-	Mine     Routes `json:"mine"`
-	Everyone Routes `json:"everyone"`
+	Mine     Routes
+	Everyone Routes
 
-	Actions []ResourceAction `json:"actions"`
+	Actions []ResourceAction
 
 	// Filters are what its listings can be narrowed by.
-	Filters []ResourceFilter `json:"filters"`
+	Filters []ResourceFilter
 
 	// Cursor says its listing is paged by a cursor, the next a page names,
 	// rather than by number.
-	Cursor bool `json:"cursor"`
+	Cursor bool
 
 	// Columns are the headers of its listing's table.
-	Columns []string `json:"columns"`
+	Columns []string
 
 	// New is where one is made, on the web dashboard: nothing when the
 	// session may make none, or its context names no website.
-	New ResourceNew `json:"new"`
+	New ResourceNew
 
 	// Links are where a row is shown or changed beside its listing, in the
 	// order they are offered.
-	Links []ResourceLink `json:"links"`
+	Links []ResourceLink
 }
 
 // ResourceNew is the page of the web dashboard one of a resource is made
 // on.
 type ResourceNew struct {
 	// Name is what it is offered as: "New page".
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Name string
+	URL  string
 }
 
 // ResourceLink is a page a row of a resource is shown or changed on: one of
@@ -98,123 +98,123 @@ type ResourceNew struct {
 // one of the app, which a row's link is the filters of.
 type ResourceLink struct {
 	// Name is what it is offered as: "Edit page".
-	Name string `json:"name"`
+	Name string
 
 	// Kind is what it does: view, edit, list or public.
-	Kind string `json:"kind"`
+	Kind string
 
 	// Resource is, for a page of the app, the resource whose everybody's
 	// listing it opens; empty for a page of a site.
-	Resource string `json:"resource"`
+	Resource string
 
 	// Audiences are the listings the session is offered it in: mine,
 	// everyone.
-	Audiences []string `json:"audiences"`
+	Audiences []string
 }
 
 // Routes say what the session may ask an audience of a resource: what is
 // served there that its permissions allow.
 type Routes struct {
-	List   bool `json:"list"`
-	Get    bool `json:"get"`
-	Create bool `json:"create"`
-	Update bool `json:"update"`
-	Delete bool `json:"delete"`
+	List   bool
+	Get    bool
+	Create bool
+	Update bool
+	Delete bool
 
 	// Revisions is reading what it was before.
-	Revisions bool `json:"revisions"`
+	Revisions bool
 }
 
 // ResourceAction is something more a resource can be asked.
 type ResourceAction struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name        string
+	Description string
 
 	// Title is what it is offered as: "Mark as read".
-	Title string `json:"title"`
+	Title string
 
 	// Confirm is what is asked before it is, nothing for nothing.
-	Confirm string `json:"confirm"`
+	Confirm string
 
 	// Mine says it is asked of one's own, else of everybody's.
-	Mine bool `json:"mine"`
+	Mine bool
 
 	// Keyed says it is asked of one thing, by its key, rather than of the
 	// resource.
-	Keyed bool `json:"keyed"`
+	Keyed bool
 
 	// Allowed says the session's permissions allow it.
-	Allowed bool `json:"allowed"`
+	Allowed bool
 }
 
 // ResourceFilter is what a listing can be narrowed by: a query parameter.
 type ResourceFilter struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name        string
+	Description string
 
 	// Values are what it takes, when it takes only some.
-	Values []string `json:"values"`
+	Values []string
 
 	// Moment says it takes a moment, in RFC 3339.
-	Moment bool `json:"moment"`
+	Moment bool
 
 	// Audiences are the listings that take it, mine or everyone; none is
 	// every one.
-	Audiences []string `json:"audiences"`
+	Audiences []string
 }
 
 // ListQuery says which page of a listing to read, and what narrows it.
 type ListQuery struct {
 	// Page is the page of a listing paged by number; the first is 1.
-	Page uint `json:"page"`
+	Page uint
 
 	// Cursor is where a listing paged by a cursor goes on from: the next
 	// its last page named, empty for its first page.
-	Cursor string `json:"cursor"`
+	Cursor string
 
 	// Filters are the values of its filters, by name; an empty one
 	// narrows nothing.
-	Filters map[string]string `json:"filters"`
+	Filters map[string]string
 
 	// Spam lists what was taken for spam alone, which is everybody's.
-	Spam bool `json:"spam,omitempty"`
+	Spam bool
 }
 
 // Listing is a page of a resource's listing, laid out as its table.
 type Listing struct {
-	Columns     []string `json:"columns"`
-	Rows        []Row    `json:"rows"`
-	TotalPages  uint     `json:"total_pages"`
-	CurrentPage uint     `json:"current_page"`
+	Columns     []string
+	Rows        []Row
+	TotalPages  uint
+	CurrentPage uint
 
 	// Next is where a listing paged by a cursor goes on from, empty once it
 	// is all read.
-	Next string `json:"next"`
+	Next string
 }
 
 // Row is one row of a listing.
 type Row struct {
 	// Key is what identifies it, in the order of its definition's key,
 	// empty when it says none.
-	Key []string `json:"key"`
+	Key []string
 
 	// Cells are its columns, as its definition's table writes them.
-	Cells []string `json:"cells"`
+	Cells []string
 
 	// Item is the row as the API answered it.
-	Item json.RawMessage `json:"item"`
+	Item json.RawMessage
 
 	// Links are where its definition's links lead for it, by name: an
 	// address, or, for a page of the app, the filters of its listing as a
 	// query. A link it has none of is not offered for it.
-	Links map[string]string `json:"links"`
+	Links map[string]string
 
 	// Actions are the names of its definition's actions of one thing that
 	// are offered for it.
-	Actions []string `json:"actions"`
+	Actions []string
 
 	// Protected says it is not deleted: the default role.
-	Protected bool `json:"protected"`
+	Protected bool
 }
 
 // Definitions are the kinds of resource the session may list, in the order
@@ -405,7 +405,7 @@ func read(ctx context.Context, client *api.Client, path, cursor string, query Li
 	return Listing{TotalPages: page.Pagination.TotalPages, CurrentPage: page.Pagination.CurrentPage}, page.Items, nil
 }
 
-// describe is a resource as the frontend builds its pages from it, for a
+// describe is a resource as the app builds its pages from it, for a
 // session granted what granted says, in a context whose sites are sites:
 // the actions the app offers, and the links it can follow.
 func describe(d resource.Definition, granted access.Granted, sites sites) ResourceDefinition {

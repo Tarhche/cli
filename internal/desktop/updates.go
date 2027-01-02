@@ -43,62 +43,69 @@ type Upgrader interface {
 	Install(ctx context.Context, release upgrade.Release, progress upgrade.Progress) (upgrade.Installation, error)
 }
 
-// Release is a release of tarhche, as the frontend shows it.
+// Release is a release of tarhche, as the app shows it.
 type Release struct {
 	// Version is the version it released, without the tag's v: 0.2.0.
-	Version string `json:"version"`
+	Version string
 
 	// Name is what it is titled.
-	Name string `json:"name"`
+	Name string
 
 	// Notes are what it says of itself, in Markdown.
-	Notes string `json:"notes"`
+	Notes string
 
 	// URL is its page on GitHub.
-	URL string `json:"url"`
+	URL string
 
-	PublishedAt time.Time `json:"published_at"`
+	PublishedAt time.Time
 }
 
 // Update is what looking for a newer release of tarhche found.
 type Update struct {
 	// Current is the version running: a release's, or dev for a build of
 	// one's own.
-	Current string `json:"current"`
+	Current string
 
 	// Available reports whether Latest is newer than Current.
-	Available bool `json:"available"`
+	Available bool
 
 	// Latest is the newest release.
-	Latest Release `json:"latest"`
+	Latest Release
 
 	// Target is what upgrading replaces: the binary running, or the macOS
 	// app bundle it runs from.
-	Target string `json:"target,omitempty"`
+	Target string
 
 	// Unsupported says why this build cannot upgrade itself, when it
 	// cannot: then there is no Target.
-	Unsupported string `json:"unsupported,omitempty"`
+	Unsupported string
 }
 
 // Upgraded is what an upgrade installed.
 type Upgraded struct {
-	Version string `json:"version"`
+	Version string
 
 	// Path is what it replaced: the binary, or the macOS app bundle.
-	Path string `json:"path"`
+	Path string
 }
 
 // Starter starts the program name with args apart from the app, which may
 // quit while it runs on, and does not wait for it.
 type Starter func(name string, args ...string) error
 
-// Updates is how the frontend looks for a newer release of tarhche and
-// upgrades the app to it, hearing how much of its download arrived in
-// EventUpdateProgress, and then restarts into the version it installed.
+// UpdateProgress is how much of the download of a release an upgrade
+// installs has arrived.
+type UpdateProgress struct {
+	// Done is how many bytes of it arrived, of Total, which is 0 while how
+	// many there are is not known.
+	Done  int64
+	Total int64
+}
+
+// Updates is how the app looks for a newer release of tarhche, upgrades
+// itself to it, and then restarts into the version it installed.
 type Updates struct {
 	upgrader Upgrader
-	emitter  Emitter
 	quit     func()
 
 	start Starter
@@ -110,11 +117,10 @@ type Updates struct {
 	installed *upgrade.Installation
 }
 
-// NewUpdates is the update service over upgrader, which tells emitter how
-// much of an upgrade's download arrived, and restarts the app into what it
-// installed by starting that and quitting with quit.
-func NewUpdates(upgrader Upgrader, emitter Emitter, quit func()) *Updates {
-	return &Updates{upgrader: upgrader, emitter: emitter, quit: quit, start: startDetached, goos: runtime.GOOS}
+// NewUpdates is the update service over upgrader, which restarts the app
+// into what it installed by starting that and quitting with quit.
+func NewUpdates(upgrader Upgrader, quit func()) *Updates {
+	return &Updates{upgrader: upgrader, quit: quit, start: startDetached, goos: runtime.GOOS}
 }
 
 // Version is the version of tarhche running.
@@ -150,10 +156,9 @@ func (u *Updates) Check(ctx context.Context) (Update, error) {
 }
 
 // Upgrade installs the release of version in place of the app, one upgrade
-// at a time, telling the frontend how much of its download arrived in
-// EventUpdateProgress: the release the last Check found, or the one
-// published as version.
-func (u *Updates) Upgrade(ctx context.Context, version string) (Upgraded, error) {
+// at a time, telling progress how much of its download arrived: the release
+// the last Check found, or the one published as version.
+func (u *Updates) Upgrade(ctx context.Context, version string, progress func(UpdateProgress)) (Upgraded, error) {
 	if !u.begin() {
 		return Upgraded{}, ErrUpgrading
 	}
@@ -164,7 +169,7 @@ func (u *Updates) Upgrade(ctx context.Context, version string) (Upgraded, error)
 		return Upgraded{}, err
 	}
 
-	installed, err := u.upgrader.Install(ctx, release, u.progressOf(release.Version))
+	installed, err := u.upgrader.Install(ctx, release, stepwise(progress))
 	if err != nil {
 		return Upgraded{}, u.explained(err)
 	}
@@ -232,10 +237,10 @@ func (u *Updates) release(ctx context.Context, version string) (upgrade.Release,
 	return u.upgrader.Release(ctx, version)
 }
 
-// progressOf tells the frontend how much of the download of version
-// arrived: each time a whole percent more of it did, or, while how large it
-// is is not known, each mebibyte more, and once all of it did.
-func (u *Updates) progressOf(version string) upgrade.Progress {
+// stepwise tells progress how much of a download arrived: each time a whole
+// percent more of it did, or, while how large it is is not known, each
+// mebibyte more, and once all of it did.
+func stepwise(progress func(UpdateProgress)) upgrade.Progress {
 	told := int64(-1)
 
 	return func(done, total int64) {
@@ -249,7 +254,7 @@ func (u *Updates) progressOf(version string) upgrade.Progress {
 		}
 
 		told = step
-		u.emitter.Emit(EventUpdateProgress, UpdateProgress{Version: version, Done: done, Total: total})
+		progress(UpdateProgress{Done: done, Total: total})
 	}
 }
 
@@ -268,7 +273,7 @@ func (u *Updates) explained(err error) error {
 	return fmt.Errorf("%w: only an administrator may, so run sudo tarhche upgrade in a terminal", err)
 }
 
-// releaseOf is release as the frontend shows it.
+// releaseOf is release as the app shows it.
 func releaseOf(release upgrade.Release) Release {
 	return Release{
 		Version:     release.Version,

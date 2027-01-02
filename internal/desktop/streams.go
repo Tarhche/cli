@@ -172,6 +172,16 @@ func (s *Streams) heard(event portforward.Event) {
 	}
 }
 
+// List is what the directory dir of target holds.
+func (s *Streams) List(ctx context.Context, cli *command.Cli, target Target, dir string) ([]transfer.Entry, error) {
+	files, err := filesOf(ctx, cli, target)
+	if err != nil {
+		return nil, err
+	}
+
+	return files.List(ctx, dir)
+}
+
 // CopyIn copies what is at the request's local path into the workload, at
 // its path, as docker cp does.
 func (s *Streams) CopyIn(ctx context.Context, cli *command.Cli, request CopyRequest) error {
@@ -180,7 +190,7 @@ func (s *Streams) CopyIn(ctx context.Context, cli *command.Cli, request CopyRequ
 		return err
 	}
 
-	_, err = transfer.Upload(ctx, files, request.LocalPath, request.Path, nil, transfer.Options{})
+	_, err = transfer.Upload(ctx, files, request.LocalPath, request.Path, nil, transfer.Options{Progress: request.Progress})
 
 	return err
 }
@@ -193,7 +203,7 @@ func (s *Streams) CopyOut(ctx context.Context, cli *command.Cli, request CopyReq
 		return err
 	}
 
-	_, err = transfer.Download(ctx, files, request.Path, request.LocalPath, nil, transfer.Options{})
+	_, err = transfer.Download(ctx, files, request.Path, request.LocalPath, nil, transfer.Options{Progress: request.Progress})
 
 	return err
 }

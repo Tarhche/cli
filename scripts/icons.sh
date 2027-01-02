@@ -1,8 +1,8 @@
 #!/bin/sh
 # icons.sh renders every icon the app ships from the Tarhche logo,
 # build/icon.svg and its light twin build/icon-dark.svg: the app's own, the
-# tray's, the macOS bundle's, the Windows executable's and the Linux desktop
-# entry's. make icons runs it in the develop container.
+# tray's, the phone apps', the macOS bundle's, the Windows executable's and the
+# Linux desktop entry's. make icons runs it in the develop container.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -23,8 +23,13 @@ rsvg-convert -w 2048 -h 2048 build/icon.svg -o "$work/logo.png"
 	-background none -layers merge +repage -gravity center -extent 1024x1024 \
 	"$work/mark.png" -gravity center -composite build/appicon.png
 
-"$magick" build/appicon.png -resize 512x512 internal/desktop/icons/app.png
+"$magick" build/appicon.png -resize 512x512 internal/app/icons/app.png
 "$magick" build/appicon.png -resize 512x512 build/linux/tarhche.png
+
+# A phone cuts an icon to its own shape, and iOS takes none that is see-through
+# anywhere, so that theirs is the logo on white up to the edges.
+"$magick" -size 1024x1024 xc:white "$work/mark.png" -gravity center -composite \
+	-alpha remove -alpha off -depth 8 -strip build/phone.png
 
 # A tray holds a glyph, cropped to the logo and squared: black on a light tray
 # and as macOS's template, which it tints, and white on a dark one.
@@ -35,8 +40,8 @@ tray() {
 		-resize 64x64 "$3"
 }
 
-tray build/icon.svg black internal/desktop/icons/tray.png
-tray build/icon-dark.svg white internal/desktop/icons/tray-dark.png
+tray build/icon.svg black internal/app/icons/tray.png
+tray build/icon-dark.svg white internal/app/icons/tray-dark.png
 
 wails3 generate icons -input build/appicon.png -macfilename build/darwin/icons.icns -windowsfilename build/windows/icon.ico
 

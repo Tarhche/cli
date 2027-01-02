@@ -1,4 +1,4 @@
-//go:build !nodesktop
+//go:build !nodesktop && !386 && !arm
 
 package main
 
@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/Tarhche/cli/internal/desktop"
+	"github.com/Tarhche/cli/internal/app"
 )
 
 func TestMarkNoDisplay(t *testing.T) {
@@ -17,10 +17,10 @@ func TestMarkNoDisplay(t *testing.T) {
 	t.Run("no display is a desktop app that cannot be opened here", func(t *testing.T) {
 		t.Parallel()
 
-		err := markNoDisplay(desktop.ErrNoDisplay)
+		err := markNoDisplay(app.ErrNoDisplay)
 
 		assert.True(t, desktopUnavailable(err))
-		assert.ErrorIs(t, err, desktop.ErrNoDisplay)
+		assert.ErrorIs(t, err, app.ErrNoDisplay)
 	})
 
 	t.Run("anything else is a desktop app that failed", func(t *testing.T) {

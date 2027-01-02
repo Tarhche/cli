@@ -25,7 +25,7 @@ type Authenticator interface {
 	Status(ctx context.Context, contextName string) (auth.Status, error)
 }
 
-// Session is how the frontend reaches the contexts the app can talk to, and
+// Session is how the app reaches the contexts the app can talk to, and
 // the session it has in the one it talks to.
 type Session struct {
 	workspace *Workspace
@@ -38,63 +38,63 @@ func NewSession(workspace *Workspace, authenticator Authenticator) *Session {
 	return &Session{workspace: workspace, auth: authenticator}
 }
 
-// ContextInfo is a context as the frontend shows it.
+// ContextInfo is a context as the app shows it.
 type ContextInfo struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	API         string `json:"api"`
-	Ingress     string `json:"ingress"`
+	Name        string
+	Description string
+	API         string
+	Ingress     string
 
 	// Web is the estate's website, which the app opens pages of: none links
 	// to nothing.
-	Web string `json:"web"`
+	Web string
 
 	// Current says it is the one the app talks to.
-	Current bool `json:"current"`
+	Current bool
 }
 
 // NewContext is a context to create.
 type NewContext struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	API         string `json:"api"`
-	Ingress     string `json:"ingress"`
-	Web         string `json:"web"`
+	Name        string
+	Description string
+	API         string
+	Ingress     string
+	Web         string
 }
 
 // Status is the session the app has in the context it talks to, and, when
 // reading it found it over, why.
 type Status struct {
-	Context  ContextInfo `json:"context"`
-	LoggedIn bool        `json:"logged_in"`
+	Context  ContextInfo
+	LoggedIn bool
 
 	// Method is how it was signed in: oauth (a browser) or password.
-	Method string `json:"method,omitempty"`
+	Method string
 
 	// Subject is the uuid of whoever it is theirs, as its token names them.
-	Subject string `json:"subject,omitempty"`
+	Subject string
 
 	// ExpiresAt is when its access token runs out; it is renewed before.
-	ExpiresAt time.Time `json:"expires_at"`
+	ExpiresAt time.Time
 
 	// Permissions are every action its roles allow somewhere, as its access
 	// token says: a hint of what to offer, which follows the token as it is
 	// renewed.
-	Permissions []string `json:"permissions"`
+	Permissions []string
 
 	// User is whoever it is theirs, as their profile says, when it could be
 	// read.
-	User *User `json:"user,omitempty"`
+	User *User
 
 	// Ended says the session reading found was over: it ran out, or was
 	// signed out of, and its estate would not renew it.
-	Ended bool `json:"ended,omitempty"`
+	Ended bool
 
 	// Blocked says the estate refuses the account the session was of,
 	// blocked or gone, which is signed out of; Reason is why, when it said
 	// why.
-	Blocked bool   `json:"blocked,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	Blocked bool
+	Reason  string
 }
 
 // User is whoever a session is theirs.
@@ -249,7 +249,7 @@ func (s *Session) Status(ctx context.Context) (Status, error) {
 // may take somewhere, as the access token its requests are signed with
 // says: renewed first when it is about to run out, so that a role granted
 // or withdrawn since shows once it is. Nothing but that renewal asks the
-// estate anything, so the frontend reads it as often as it likes, where
+// estate anything, so the app reads it as often as it likes, where
 // reading the status would read the profile, which the estate audits; a
 // session gone fails it as it fails a request.
 func (s *Session) Permissions(ctx context.Context) ([]string, error) {

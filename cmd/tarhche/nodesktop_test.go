@@ -1,4 +1,4 @@
-//go:build nodesktop
+//go:build nodesktop || 386 || arm
 
 package main
 

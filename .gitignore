@@ -3,8 +3,6 @@
 /coverage.*
 /.claude/
 
-/frontend/node_modules/
-/frontend/dist/*
-!/frontend/dist/.gitkeep
+/.wails/
 
 .DS_Store

@@ -9,11 +9,6 @@ version: 2
 
 project_name: tarhche
 
-before:
-  hooks:
-    - npm --prefix frontend ci
-    - npm --prefix frontend run build
-
 builds:
   - id: tarhche
     main: ./cmd/tarhche
@@ -47,7 +42,7 @@ builds:
         goarch: arm
     mod_timestamp: "{{ .CommitTimestamp }}"
 
-  # The CLI alone, for the image: a binary that never loads a web view is
+  # The CLI alone, for the image: a binary that never opens a window is
   # static, which scratch needs.
   - id: image
     main: ./cmd/tarhche

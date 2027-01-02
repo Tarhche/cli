@@ -2,21 +2,13 @@ package content
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io"
-	"net/http"
-	"net/url"
-	"os"
 
 	"github.com/danceable/console"
 
-	"github.com/Tarhche/cli/internal/api"
 	"github.com/Tarhche/cli/internal/command"
+	"github.com/Tarhche/cli/internal/file"
 )
-
-// downloadRoute is where a file's bytes are served, to anybody.
-const downloadRoute = "/files/{uuid}"
 
 // downloadCommand writes a file's bytes to the standard output, as docker
 // save does, or to a file.
@@ -76,9 +68,7 @@ func (c *downloadCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	content, err := openWhole(key[0], func(query url.Values) (io.ReadCloser, error) {
-		return serve(ctx, client, key, query)
-	})
+	content, err := file.Open(ctx, client, key[0])
 	if err != nil {
 		return failed(lookup("file"), key, err)
 	}
@@ -91,37 +81,5 @@ func (c *downloadCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	return save(c.output, content)
-}
-
-// serve opens the file of key as it is served for query.
-func serve(ctx context.Context, client *api.Client, key []string, query url.Values) (io.ReadCloser, error) {
-	request, err := client.NewRequest(ctx, http.MethodGet, uuidKey.Path(downloadRoute, key), query, nil, "")
-	if err != nil {
-		return nil, err
-	}
-
-	request.Header.Set("Accept", "*/*")
-
-	response, err := client.Send(request)
-	if err != nil {
-		return nil, err
-	}
-
-	return response.Body, nil
-}
-
-// save writes content to the file at path, leaving no file behind when it
-// cannot write all of it.
-func save(path string, content io.Reader) error {
-	file, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-
-	if _, err := io.Copy(file, content); err != nil {
-		return errors.Join(fmt.Errorf("writing %s: %w", path, err), file.Close(), os.Remove(path))
-	}
-
-	return file.Close()
+	return file.Save(c.output, content, 0, nil)
 }

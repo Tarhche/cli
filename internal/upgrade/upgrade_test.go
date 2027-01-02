@@ -375,11 +375,11 @@ func TestUpgraderRelease(t *testing.T) {
 	t.Run("refuses what is no version, asking nothing", func(t *testing.T) {
 		t.Parallel()
 
-		before := len(github.Requests())
+		unasked := upgradetest.New(t)
 
-		_, err := New(WithAPI(github.URL)).Release(context.Background(), "../latest")
+		_, err := New(WithAPI(unasked.URL)).Release(context.Background(), "../latest")
 
 		assert.EqualError(t, err, `"../latest" is no version of tarhche: a version is like 0.2.0`)
-		assert.Len(t, github.Requests(), before)
+		assert.Empty(t, unasked.Requests())
 	})
 }

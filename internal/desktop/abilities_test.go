@@ -51,6 +51,19 @@ func TestAbilities(t *testing.T) {
 		}, abilities)
 	})
 
+	t.Run("files are one's own and everybody's, each by its own permissions", func(t *testing.T) {
+		t.Parallel()
+
+		mine := abilitiesOf(t, "self.files.index", "self.files.delete", "files.create").Files
+		everyones := abilitiesOf(t, "files.index", "files.delete").Files
+
+		assert.Equal(t, desktop.FileAbilities{Mine: true, DeleteMine: true, Upload: true}, mine)
+		assert.Equal(t, desktop.FileAbilities{Everyone: true, DeleteEveryone: true}, everyones)
+		assert.True(t, mine.Any())
+		assert.True(t, everyones.Any())
+		assert.False(t, abilitiesOf(t, "files.create").Files.Any())
+	})
+
 	t.Run("a Docker VM's images, networks and volumes are listed only with one's VMs to choose it among", func(t *testing.T) {
 		t.Parallel()
 

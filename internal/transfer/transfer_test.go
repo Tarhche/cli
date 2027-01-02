@@ -313,6 +313,8 @@ func (f *fakeRemote) Archive(_ context.Context, _ string, _ bool, w io.Writer) e
 	return f.archive(w)
 }
 
+func (*fakeRemote) List(context.Context, string) ([]Entry, error) { return nil, nil }
+
 func (f *fakeRemote) Extract(_ context.Context, _ string, r io.Reader, _ bool) error {
 	return f.extract(r)
 }
@@ -422,6 +424,8 @@ func (s stalling) Archive(ctx context.Context, _ string, _ bool, w io.Writer) er
 
 	return errors.New("")
 }
+
+func (stalling) List(context.Context, string) ([]Entry, error) { return nil, nil }
 
 func (s stalling) Extract(context.Context, string, io.Reader, bool) error { return nil }
 
