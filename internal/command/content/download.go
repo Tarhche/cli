@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 
 	"github.com/danceable/console"
 
+	"github.com/Tarhche/cli/internal/api"
 	"github.com/Tarhche/cli/internal/command"
 )
 
@@ -47,7 +49,7 @@ func (c *downloadCommand) Usage() string {
 func (c *downloadCommand) Configure(flags *console.FlagSet) {
 	c.flags = flags
 
-	console.Var(flags, &c.output, console.Long("output"), "writes it to that file rather than to the standard output.", console.Short("o"), console.Default(""))
+	console.Var(flags, &c.output, console.Long("output"), "writes it to that file rather than to the standard output; a video is its largest resolution, an MPEG transport stream (.ts).", console.Short("o"), console.Default(""))
 }
 
 func (c *downloadCommand) Run(ctx context.Context) console.ExitStatus {
@@ -74,27 +76,39 @@ func (c *downloadCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	request, err := client.NewRequest(ctx, http.MethodGet, uuidKey.Path(downloadRoute, key), nil, nil, "")
+	content, err := openWhole(key[0], func(query url.Values) (io.ReadCloser, error) {
+		return serve(ctx, client, key, query)
+	})
 	if err != nil {
+		return failed(lookup("file"), key, err)
+	}
+
+	defer func() { _ = content.Close() }()
+
+	if toOutput {
+		_, err := io.Copy(c.cli.Out, content)
+
 		return err
+	}
+
+	return save(c.output, content)
+}
+
+// serve opens the file of key as it is served for query.
+func serve(ctx context.Context, client *api.Client, key []string, query url.Values) (io.ReadCloser, error) {
+	request, err := client.NewRequest(ctx, http.MethodGet, uuidKey.Path(downloadRoute, key), query, nil, "")
+	if err != nil {
+		return nil, err
 	}
 
 	request.Header.Set("Accept", "*/*")
 
 	response, err := client.Send(request)
 	if err != nil {
-		return failed(lookup("file"), key, err)
+		return nil, err
 	}
 
-	defer func() { _ = response.Body.Close() }()
-
-	if toOutput {
-		_, err := io.Copy(c.cli.Out, response.Body)
-
-		return err
-	}
-
-	return save(c.output, response.Body)
+	return response.Body, nil
 }
 
 // save writes content to the file at path, leaving no file behind when it
