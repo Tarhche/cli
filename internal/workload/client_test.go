@@ -21,14 +21,16 @@ const (
 	everyone = "/api/dashboard/workload"
 )
 
-// clientOf is a client of audience asking fake.
+// clientOf is a client of audience asking fake, on connections of its own:
+// closing a test server closes the idle ones of the default transport, which
+// another test may be about to send on.
 func clientOf(t *testing.T, fake *workloadtest.API, audience Audience) *Client {
 	t.Helper()
 
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 
-	client, err := api.New(server.URL)
+	client, err := api.New(server.URL, api.WithHTTPClient(server.Client()))
 	require.NoError(t, err)
 
 	return NewClient(client, audience)
