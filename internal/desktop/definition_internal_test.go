@@ -143,7 +143,7 @@ func TestDefinitionHelpers(t *testing.T) {
 	t.Run("defaults fill what a body does not say", func(t *testing.T) {
 		t.Parallel()
 
-		body := withDefaults(map[string]any{"object_type": "comment", "body": "hi"}, map[string]any{"object_type": "article", "language_code": "en"})
+		body := withDefaults(map[string]any{"object_type": "comment", "body": "hi"}, map[string]any{"object_type": "page", "language_code": "en"})
 
 		assert.Equal(t, map[string]any{"object_type": "comment", "body": "hi", "language_code": "en"}, body)
 	})

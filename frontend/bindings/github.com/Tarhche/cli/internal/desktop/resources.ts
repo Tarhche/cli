@@ -52,7 +52,8 @@ export function Delete(name: string, everyone: boolean, key: string[]): $Cancell
 }
 
 /**
- * List reads a page of a resource's listing.
+ * List reads a page of a resource's listing, or of what was taken for spam
+ * of it, which is laid out as everybody's.
  */
 export function List(name: string, everyone: boolean, query: $models.ListQuery): $CancellablePromise<$models.Listing> {
     return $Call.ByID(1781008852, name, everyone, query).then(($result: any) => {

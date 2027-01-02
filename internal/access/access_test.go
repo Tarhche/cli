@@ -48,7 +48,7 @@ func TestRequired(t *testing.T) {
 	}{
 		{name: "a route a permission is needed for", method: http.MethodGet, path: "/api/dashboard/users", required: Requirement{Known: true, Permission: "users.index"}},
 		{name: "a route with a parameter", method: http.MethodDelete, path: "/api/dashboard/users/0190d562-39c0", required: Requirement{Known: true, Permission: "users.delete"}},
-		{name: "two parameters", method: http.MethodGet, path: "/api/dashboard/articles/c1/en", required: Requirement{Known: true, Permission: "articles.show"}},
+		{name: "two parameters", method: http.MethodGet, path: "/api/dashboard/pages/c1/en", required: Requirement{Known: true, Permission: "pages.show"}},
 		{name: "a route whose last segment is a word", method: http.MethodPut, path: "/api/dashboard/users/password", required: Requirement{Known: true, Permission: "users.password.update"}},
 		{name: "the most specific route of those that match", method: http.MethodDelete, path: "/api/dashboard/profile/sessions/others", required: Requirement{Known: true}},
 		{name: "one's own workload", method: http.MethodGet, path: "/api/dashboard/my/workload/vms", required: Requirement{Known: true, Permission: "self.workload.vms.index"}},

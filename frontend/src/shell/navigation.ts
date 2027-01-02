@@ -1,6 +1,7 @@
 import {createContext, useContext} from "react";
 import type {Access} from "../access/access";
 import type {Abilities, KindAbilities, ResourceDefinition} from "../api/services";
+import {listingsOf} from "../resources/resource";
 import {forwardKindsOf} from "../workloads/forwards/forwarding";
 
 /** A page of the workload, which the navbar offers. */
@@ -64,7 +65,7 @@ export function allows(access: Access, view: View): boolean {
     case "vm":
       return abilities.vms.show;
     case "create-vm":
-      return abilities.vms.create;
+      return abilities.vms.create || (abilities.snapshots.list && abilities.snapshots.restore);
     case "container":
       return abilities.containers.show;
     case "run-container":
@@ -74,7 +75,7 @@ export function allows(access: Access, view: View): boolean {
     case "deploy-stack":
       return abilities.stacks.create;
     case "resource":
-      return definitions.some((definition) => definition.name === view.name && (definition.audiences ?? []).length > 0);
+      return definitions.some((definition) => definition.name === view.name && listingsOf(definition).length > 0);
     default:
       return workloadPageAllowed(view.page, abilities);
   }
@@ -107,7 +108,7 @@ export function sectionsOf(definitions: ResourceDefinition[]): Section[] {
   const sections: Section[] = [];
 
   for (const definition of definitions) {
-    if ((definition.audiences ?? []).length === 0) {
+    if (listingsOf(definition).length === 0) {
       continue;
     }
 

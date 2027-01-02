@@ -45,8 +45,8 @@ type KindAbilities struct {
 	// Update is changing one: a snapshot renamed.
 	Update bool `json:"update"`
 
-	// Restore is replacing a VM's disk with a snapshot's, chosen among its
-	// snapshots.
+	// Restore is, of a VM, replacing its disk with a snapshot's, chosen
+	// among its snapshots, and of a snapshot making a VM from it.
 	Restore bool `json:"restore"`
 
 	// Delete is deleting one, what needs it read first where something can.
@@ -144,11 +144,12 @@ func abilitiesOf(granted access.Granted) Abilities {
 			Delete:  may(deleteStackRoute),
 		},
 		Snapshots: KindAbilities{
-			List:   may(snapshotsRoute),
-			Show:   may(snapshotRoute),
-			Create: may(createSnapshotRoute),
-			Update: may(renameSnapshotRoute),
-			Delete: may(deleteSnapshotRoute),
+			List:    may(snapshotsRoute),
+			Show:    may(snapshotRoute),
+			Create:  may(createSnapshotRoute),
+			Update:  may(renameSnapshotRoute),
+			Restore: may(restoreSnapshotRoute),
+			Delete:  may(deleteSnapshotRoute),
 		},
 	}
 }

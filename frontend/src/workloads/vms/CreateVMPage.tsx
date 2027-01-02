@@ -11,21 +11,25 @@ import {useNavigation} from "../../shell/navigation";
 import {bytes} from "../format";
 import {allPages} from "../listing";
 import type {Page, Snapshot, VM} from "../types";
-import {defaultVMForm, IMAGES, isPort, LIFETIMES, switchKind, type VMForm, type VMKind, vmFieldOf, vmRequestOf} from "./vmForm";
+import {defaultVMForm, IMAGES, isPort, LIFETIMES, snapshotVMRequestOf, switchKind, type VMForm, type VMKind, vmFieldOf, vmRequestOf} from "./vmForm";
 
-/** A VM to create: a machine, or a Docker VM, from scratch or a snapshot. */
+/**
+ * A VM to create: a machine, or a Docker VM, from scratch or a snapshot.
+ * Whoever may not make one from scratch makes one from a snapshot.
+ */
 export function CreateVMPage({snapshot = null}: {snapshot?: string | null}) {
   const {navigate, back} = useNavigation();
   const abilities = useAbilities();
+  const fromSnapshot = abilities.snapshots.list && abilities.snapshots.restore;
   const [form, setForm] = useState<VMForm>(() => defaultVMForm(snapshot));
   const snapshots = useQuery(
     "snapshots:ready",
     async () => (await allPages<Snapshot>((page) => Workloads.Snapshots(page, "") as Promise<Page<Snapshot>>)).filter((s) => s.status.state === "ready"),
-    {enabled: abilities.snapshots.list},
+    {enabled: fromSnapshot},
   );
   const chosen = snapshots.data?.find((s) => s.metadata.uuid === form.snapshot);
   const asked = chosen ? switchKind(form, chosen.docker ? "docker" : "machine") : form;
-  const creation = useRun(() => Workloads.CreateVM(vmRequestOf(asked)) as Promise<VM | null>);
+  const creation = useRun(() => (form.snapshot ? Workloads.RestoreSnapshot(form.snapshot, snapshotVMRequestOf(asked)) : Workloads.CreateVM(vmRequestOf(asked))) as Promise<VM | null>);
   const laidOut = formFailure(creation.failure, vmFieldOf);
   const update = (patch: Partial<VMForm>) => setForm((current) => ({...current, ...patch}));
 
@@ -47,7 +51,7 @@ export function CreateVMPage({snapshot = null}: {snapshot?: string | null}) {
         <Paper withBorder p="md">
           <Stack>
             <TextInput label="Name" required value={form.name} onChange={(e) => update({name: e.currentTarget.value})} error={laidOut.fields.name} />
-            {abilities.snapshots.list && (
+            {fromSnapshot && (
               <Select
                 label="From a snapshot"
                 description="Its kind and image are the snapshot's, and its disk at least as large."
@@ -117,7 +121,7 @@ export function CreateVMPage({snapshot = null}: {snapshot?: string | null}) {
           <Button variant="default" onClick={back}>
             Cancel
           </Button>
-          <Button type="submit" loading={creation.pending}>
+          <Button type="submit" loading={creation.pending} disabled={!form.snapshot && !abilities.vms.create}>
             Create
           </Button>
         </Group>

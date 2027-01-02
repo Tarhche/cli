@@ -73,15 +73,48 @@ func (c *Client) Snapshot(ctx context.Context, uuid string) (SnapshotManifest, e
 	return snapshot, nil
 }
 
-// CreateSnapshot takes a snapshot of one's own VM of vmUUID, which has to be
-// running or stopped, under name.
+// CreateSnapshot takes a snapshot of the VM of vmUUID, which has to be
+// running or stopped, under name. It is the VM's owner's, whoever takes it.
 func (c *Client) CreateSnapshot(ctx context.Context, vmUUID string, name string) (SnapshotManifest, error) {
 	var snapshot SnapshotManifest
-	if err := c.post(ctx, creation("vms", vmUUID, "snapshots"), map[string]string{"name": name}, &snapshot); err != nil {
+	if err := c.post(ctx, c.path("vms", vmUUID, "snapshots"), map[string]string{"name": name}, &snapshot); err != nil {
 		return SnapshotManifest{}, err
 	}
 
 	return snapshot, nil
+}
+
+// RestoreSnapshotRequest is a VM to make from a snapshot, whose kind and
+// image it takes.
+type RestoreSnapshotRequest struct {
+	Name string `json:"name"`
+
+	// Resources may say no disk, which is then the snapshot's: a VM is given
+	// the larger of the two.
+	Resources Resources `json:"resources"`
+
+	// Ports are the ports the ingress serves, while its ingress allows it.
+	Ports   []uint  `json:"ports"`
+	Network Network `json:"network"`
+
+	// PersistentDisk keeps what is written to its disk across a stop and a
+	// start.
+	PersistentDisk bool `json:"persistent_disk"`
+
+	// LifetimeSeconds is how long it is kept before it is deleted; zero
+	// keeps it until somebody deletes it.
+	LifetimeSeconds int64 `json:"lifetime_seconds"`
+}
+
+// RestoreSnapshot makes a VM from the snapshot of uuid, which is the
+// snapshot's owner's, whoever makes it.
+func (c *Client) RestoreSnapshot(ctx context.Context, uuid string, request RestoreSnapshotRequest) (VMManifest, error) {
+	var vm VMManifest
+	if err := c.post(ctx, c.path("snapshots", uuid, "vms"), request, &vm); err != nil {
+		return VMManifest{}, err
+	}
+
+	return vm, nil
 }
 
 // RenameSnapshot calls the snapshot of uuid name.

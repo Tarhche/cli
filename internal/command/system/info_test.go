@@ -85,7 +85,7 @@ func TestInfoCommand(t *testing.T) {
 		h := newHarness(t, estate(nil, map[string]http.HandlerFunc{
 			"GET /api/dashboard/profile":              answering(`{"uuid":"user-1","name":"Jane Doe","email":"jane@example.com","username":"jane","impersonated_by":{"uuid":"admin-1","name":"Admin","username":"admin"}}`),
 			"GET /api/dashboard/profile/roles":        answering(`{"items":[]}`),
-			"GET /api/dashboard/profile/subscription": answering(`{"subscription":{"uuid":"plan-1","names":{},"quotas":{"vms":null,"snapshots":null,"uploads":{"max_size":10,"max":7,"enforcement":{"mode":"hard"}}}},"usage":{"vms":4,"snapshots":2,"files":9},"over":[{"kind":"file"},{"kind":"file"}]}`),
+			"GET /api/dashboard/profile/subscription": answering(`{"subscription":{"correlation_uuid":"plan-1","name":"","quotas":{"vms":null,"snapshots":null,"uploads":{"max_size":10,"max":7,"enforcement":{"mode":"hard"}}}},"usage":{"vms":4,"snapshots":2,"files":9},"over":[{"kind":"file"},{"kind":"file"}]}`),
 		}), loggedIn(credentials.MethodPassword))
 
 		require.Equal(t, console.ExitSuccess, h.Run(newInfoCommand(h.Cli)), h.Err.String())
@@ -114,7 +114,7 @@ func TestInfoCommand(t *testing.T) {
 		assert.Contains(t, h.Out.String(), lines([2]string{"Subscription:", "none"}, [2]string{" VMs:", "1"}, [2]string{" Snapshots:", "0"}, [2]string{" Files:", "2"}))
 	})
 
-	t.Run("names roles and subscriptions in the language asked for", func(t *testing.T) {
+	t.Run("names roles in the language asked for", func(t *testing.T) {
 		t.Parallel()
 
 		h := newHarness(t, estate(nil, nil), loggedIn(credentials.MethodOAuth))
@@ -123,7 +123,6 @@ func TestInfoCommand(t *testing.T) {
 		require.Equal(t, console.ExitSuccess, h.Run(newInfoCommand(h.Cli)), h.Err.String())
 
 		assert.Contains(t, h.Out.String(), lines([2]string{" Roles:", "مدیر, Writer"}))
-		assert.Contains(t, h.Out.String(), "ویژه")
 	})
 
 	t.Run("names roles in the user's own language, else in any, else by their uuid", func(t *testing.T) {
@@ -131,7 +130,7 @@ func TestInfoCommand(t *testing.T) {
 
 		h := newHarness(t, estate(nil, map[string]http.HandlerFunc{
 			"GET /api/dashboard/profile":       answering(`{"uuid":"user-1","name":"Jane","username":"jane","language_code":"fa"}`),
-			"GET /api/dashboard/profile/roles": answering(`{"items":[{"uuid":"role-1","translations":{"en":{"title":"Administrator"},"fa":{"title":"مدیر"}}},{"uuid":"role-2","translations":{"de":{"title":""},"ar":{"title":"كاتب"}}},{"uuid":"role-3","translations":{}}]}`),
+			"GET /api/dashboard/profile/roles": answering(`{"items":[{"correlation_uuid":"role-1","corrolated_items":[{"title":"Administrator","language":{"code":"en"}},{"title":"مدیر","language":{"code":"fa"}}]},{"correlation_uuid":"role-2","corrolated_items":[{"title":"","language":{"code":"de"}},{"title":"كاتب","language":{"code":"ar"}}]},{"correlation_uuid":"role-3","corrolated_items":[]}]}`),
 		}), loggedIn(credentials.MethodOAuth))
 
 		require.Equal(t, console.ExitSuccess, h.Run(newInfoCommand(h.Cli)), h.Err.String())

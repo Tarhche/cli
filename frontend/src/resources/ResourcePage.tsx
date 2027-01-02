@@ -26,7 +26,7 @@ import {FailureAlert} from "../components/FailureAlert";
 import {PageHeader} from "../components/PageHeader";
 import {useNavigation} from "../shell/navigation";
 import {ResourceFilters} from "./ResourceFilters";
-import {actionsFor, type Audience, AUDIENCE_LABELS, audienceShown, audiencesOf, filtersFor, linksFor, nameOf, routesFor, rowActions, rowLinks, said} from "./resource";
+import {actionsFor, type Audience, audienceOf, filtersFor, filtersOf, linksFor, type Listed, LISTING_LABELS, listingShown, listingsOf, nameOf, routesFor, rowActions, rowLinks, said} from "./resource";
 
 /** The icon each kind of link is offered with. */
 const LINK_ICONS: Record<string, ComponentType<IconProps>> = {
@@ -48,8 +48,9 @@ type Props = {
 
 /**
  * A resource the dashboard manages, as its definition describes it for the
- * session: its listing, laid out as its table, of one's own things or
- * everybody's, as far as the session may list them, and what the web
+ * session: its listing, laid out as its table, of one's own things,
+ * everybody's or what was taken for spam, as far as the session may list
+ * them, and what the web
  * dashboard offers to do with each row. What needs a form of the
  * dashboard's own, making one, showing or changing it, opens that page of
  * the website in the browser.
@@ -57,9 +58,10 @@ type Props = {
 export function ResourcePage({definition, audience: openedOn, filters: narrowedBy = {}}: Props) {
   const act = useAct();
   const {navigate} = useNavigation();
-  const audiences = audiencesOf(definition);
-  const [chosen, setAudience] = useState<Audience>(openedOn ?? audiences[0] ?? "everyone");
-  const audience = audienceShown(audiences, chosen);
+  const listings = listingsOf(definition);
+  const [chosen, setListed] = useState<Listed>(openedOn ?? listings[0] ?? "everyone");
+  const listed = listingShown(listings, chosen);
+  const audience = audienceOf(listed);
   const [page, setPage] = useState(1);
   const [cursors, setCursors] = useState<string[]>([""]);
   const [filters, setFilters] = useState<Record<string, string>>(narrowedBy);
@@ -68,8 +70,8 @@ export function ResourcePage({definition, audience: openedOn, filters: narrowedB
   const everyone = audience === "everyone";
   const routes = routesFor(definition, audience);
   const cursor = cursors[cursors.length - 1] ?? "";
-  const listing = useQuery(`resource:${definition.name}:${audience}:${page}:${cursor}:${JSON.stringify(filters)}`, () =>
-    Resources.List(definition.name, everyone, {page, cursor, filters: said(filters)}),
+  const listing = useQuery(`resource:${definition.name}:${listed}:${page}:${cursor}:${JSON.stringify(filters)}`, () =>
+    Resources.List(definition.name, everyone, {page, cursor, filters: listed === "spam" ? {} : said(filters), spam: listed === "spam"}),
   );
   const rows = listing.data?.rows ?? [];
   const columns = listing.data?.columns ?? definition.columns ?? [];
@@ -106,7 +108,7 @@ export function ResourcePage({definition, audience: openedOn, filters: narrowedB
 
   const follow = (link: ResourceLink, to: string) => {
     if (link.resource) {
-      navigate({page: "resource", name: link.resource, audience: "everyone", filters: {[link.filter]: to}});
+      navigate({page: "resource", name: link.resource, audience: "everyone", filters: filtersOf(to)});
     } else {
       openURL(to);
     }
@@ -132,20 +134,20 @@ export function ResourcePage({definition, audience: openedOn, filters: narrowedB
           </>
         }
       />
-      {audiences.length > 1 && (
+      {listings.length > 1 && (
         <SegmentedControl
           mb="md"
-          value={audience}
+          value={listed}
           onChange={(next) => {
-            setAudience(next as Audience);
+            setListed(next as Listed);
             startOver();
           }}
-          data={audiences.map((a) => ({value: a, label: AUDIENCE_LABELS[a]}))}
+          data={listings.map((l) => ({value: l, label: LISTING_LABELS[l]}))}
         />
       )}
       <ResourceFilters
-        key={audience}
-        filters={filtersFor(definition, audience)}
+        key={listed}
+        filters={filtersFor(definition, listed)}
         value={filters}
         onChange={(next) => {
           setFilters(next);

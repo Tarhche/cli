@@ -219,6 +219,13 @@ export function RestartVM(uuid: string): $CancellablePromise<void> {
 }
 
 /**
+ * RestoreSnapshot makes a VM of one's own from one of one's snapshots.
+ */
+export function RestoreSnapshot(uuid: string, request: $models.SnapshotVMRequest): $CancellablePromise<json$0.RawMessage> {
+    return $Call.ByID(2759507181, uuid, request);
+}
+
+/**
  * RestoreVM replaces the disk of one of one's VMs with a snapshot's.
  */
 export function RestoreVM(uuid: string, snapshotUUID: string): $CancellablePromise<void> {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/url"
 	"slices"
-	"strconv"
 	"time"
 )
 
@@ -134,19 +133,23 @@ type Dependent struct {
 type Logs struct {
 	Items []LogLine `json:"items"`
 
-	// Truncated says more was written than one answer carries: what is here
-	// is the last of it.
-	Truncated bool `json:"truncated"`
+	// Next is what the page of the lines before these is asked for by (see
+	// LogsQuery.Before), and is empty when there are none.
+	Next string `json:"next"`
 }
 
 // LogLine is one line something wrote: a VM's, from its kernel, its main
 // process or an exec (Source), or a container's, on stdout or stderr
 // (Stream).
 type LogLine struct {
-	At     time.Time `json:"at"`
-	Source string    `json:"source,omitempty"`
-	Stream string    `json:"stream,omitempty"`
-	Line   string    `json:"line"`
+	At time.Time `json:"at"`
+
+	// Seq is where it is among the lines of its moment, which, with the
+	// moment, tells a line read again from another that says the same.
+	Seq    uint32 `json:"seq"`
+	Source string `json:"source,omitempty"`
+	Stream string `json:"stream,omitempty"`
+	Line   string `json:"line"`
 }
 
 // The streams a container's line is written on.
@@ -156,18 +159,21 @@ const (
 )
 
 // LogsQuery is what of a log is read: what was written from one moment to
-// another, both among it, and the last Tail lines of it. A zero moment
-// bounds nothing, and a zero tail is as many as one answer carries.
+// another, both among it, a page at a time from its end back. A zero moment
+// bounds nothing.
 type LogsQuery struct {
 	From time.Time
 	To   time.Time
-	Tail uint
+
+	// Before is the next of the page read before this one, of which only
+	// older lines are read; empty reads the last ones.
+	Before string
 }
 
 func (q LogsQuery) values() url.Values {
 	values := q.span().values()
-	if q.Tail > 0 {
-		values.Set("tail", strconv.FormatUint(uint64(q.Tail), 10))
+	if len(q.Before) > 0 {
+		values.Set("before", q.Before)
 	}
 
 	return values

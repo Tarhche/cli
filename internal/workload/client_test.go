@@ -21,14 +21,16 @@ const (
 	everyone = "/api/dashboard/workload"
 )
 
-// clientOf is a client of audience asking fake.
+// clientOf is a client of audience asking fake, on connections of its own:
+// closing a test server closes the idle ones of the default transport, which
+// another test may be about to send on.
 func clientOf(t *testing.T, fake *workloadtest.API, audience Audience) *Client {
 	t.Helper()
 
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 
-	client, err := api.New(server.URL)
+	client, err := api.New(server.URL, api.WithHTTPClient(server.Client()))
 	require.NoError(t, err)
 
 	return NewClient(client, audience)
@@ -159,6 +161,7 @@ func TestClient(t *testing.T) {
 			"CreateStack":         func() error { _, err := c.CreateStack(ctx, CreateStackRequest{}); return err },
 			"Snapshot":            func() error { _, err := c.Snapshot(ctx, "p1"); return err },
 			"CreateSnapshot":      func() error { _, err := c.CreateSnapshot(ctx, "v1", "x"); return err },
+			"RestoreSnapshot":     func() error { _, err := c.RestoreSnapshot(ctx, "p1", RestoreSnapshotRequest{}); return err },
 			"RenameSnapshot":      func() error { _, err := c.RenameSnapshot(ctx, "p1", "x"); return err },
 			"DeleteSnapshot":      func() error { return c.DeleteSnapshot(ctx, "p1") },
 			"DisconnectContainer": func() error { return c.DisconnectContainer(ctx, "v1", "c1", "n") },
@@ -221,11 +224,11 @@ func TestClientVMRoutes(t *testing.T) {
 					Name: "web", Kind: KindMachine, Image: "debian:12",
 					Resources: Resources{CPUs: 2, Memory: 128 << 20, Disk: 1 << 30},
 					Ports:     []uint{80}, Network: Network{Ingress: Allow, Egress: Deny},
-					PersistentDisk: true, LifetimeSeconds: 3600, SnapshotUUID: "s1",
+					PersistentDisk: true, LifetimeSeconds: 3600,
 				})
 			},
 			method: http.MethodPost, path: everyone + "/vms",
-			body:   `{"name":"web","kind":"machine","image":"debian:12","resources":{"cpus":2,"memory":134217728,"disk":1073741824},"ports":[80],"network":{"ingress":"allow","egress":"deny"},"persistent_disk":true,"lifetime_seconds":3600,"snapshot_uuid":"s1"}`,
+			body:   `{"name":"web","kind":"machine","image":"debian:12","resources":{"cpus":2,"memory":134217728,"disk":1073741824},"ports":[80],"network":{"ingress":"allow","egress":"deny"},"persistent_disk":true,"lifetime_seconds":3600}`,
 			status: http.StatusCreated, answer: vm,
 			check: func(t *testing.T, got any) { assert.Equal(t, "v1", got.(VMManifest).Metadata.UUID) },
 		},
@@ -286,13 +289,13 @@ func TestClientVMRoutes(t *testing.T) {
 		{
 			name: "what a vm wrote", audience: Mine,
 			call: func(ctx context.Context, c *Client) (any, error) {
-				return c.VMLogs(ctx, "v1", LogsQuery{From: from, To: to, Tail: 10})
+				return c.VMLogs(ctx, "v1", LogsQuery{From: from, To: to, Before: "p1"})
 			},
 			method: http.MethodGet, path: mine + "/vms/v1/logs",
-			query:  url.Values{"from": {"2026-11-22T09:00:00Z"}, "to": {"2026-11-22T10:00:00Z"}, "tail": {"10"}},
-			status: http.StatusOK, answer: `{"items":[{"at":"2026-11-22T09:30:00Z","source":"main","line":"hello"}],"truncated":true}`,
+			query:  url.Values{"from": {"2026-11-22T09:00:00Z"}, "to": {"2026-11-22T10:00:00Z"}, "before": {"p1"}},
+			status: http.StatusOK, answer: `{"items":[{"at":"2026-11-22T09:30:00Z","seq":3,"source":"main","line":"hello"}],"next":"p0"}`,
 			check: func(t *testing.T, got any) {
-				assert.Equal(t, Logs{Items: []LogLine{{At: from.Add(30 * time.Minute), Source: "main", Line: "hello"}}, Truncated: true}, got)
+				assert.Equal(t, Logs{Items: []LogLine{{At: from.Add(30 * time.Minute), Seq: 3, Source: "main", Line: "hello"}}, Next: "p0"}, got)
 			},
 		},
 		{
@@ -413,10 +416,10 @@ func TestClientContainerRoutes(t *testing.T) {
 		{
 			name: "what a container wrote", audience: Mine,
 			call: func(ctx context.Context, c *Client) (any, error) {
-				return c.ContainerLogs(ctx, "v1", "c1", LogsQuery{Tail: 5})
+				return c.ContainerLogs(ctx, "v1", "c1", LogsQuery{Before: "p1"})
 			},
-			method: http.MethodGet, path: mine + "/vms/v1/containers/c1/logs", query: url.Values{"tail": {"5"}},
-			status: http.StatusOK, answer: `{"items":[{"at":"2026-11-22T09:30:00Z","stream":"stderr","line":"oops"}],"truncated":false}`,
+			method: http.MethodGet, path: mine + "/vms/v1/containers/c1/logs", query: url.Values{"before": {"p1"}},
+			status: http.StatusOK, answer: `{"items":[{"at":"2026-11-22T09:30:00Z","stream":"stderr","line":"oops"}]}`,
 			check: func(t *testing.T, got any) {
 				assert.Equal(t, []LogLine{{At: time.Date(2026, 11, 22, 9, 30, 0, 0, time.UTC), Stream: Stderr, Line: "oops"}}, got.(Logs).Items)
 			},
@@ -609,10 +612,29 @@ func TestClientStackAndSnapshotRoutes(t *testing.T) {
 			check: func(t *testing.T, got any) { assert.Equal(t, "web", got.(SnapshotManifest).Spec.VM.Name) },
 		},
 		{
-			name: "a snapshot is taken on anybody's route", audience: Mine,
+			name: "a snapshot of one's vm is taken", audience: Mine,
+			call:   func(ctx context.Context, c *Client) (any, error) { return c.CreateSnapshot(ctx, "v1", "before") },
+			method: http.MethodPost, path: mine + "/vms/v1/snapshots", body: `{"name":"before"}`,
+			status: http.StatusCreated, answer: snapshot,
+		},
+		{
+			name: "a snapshot of anybody's vm is taken", audience: Everyone,
 			call:   func(ctx context.Context, c *Client) (any, error) { return c.CreateSnapshot(ctx, "v1", "before") },
 			method: http.MethodPost, path: everyone + "/vms/v1/snapshots", body: `{"name":"before"}`,
 			status: http.StatusCreated, answer: snapshot,
+		},
+		{
+			name: "a vm is made from a snapshot", audience: Mine,
+			call: func(ctx context.Context, c *Client) (any, error) {
+				return c.RestoreSnapshot(ctx, "p1", RestoreSnapshotRequest{
+					Name: "again", Resources: Resources{CPUs: 1, Memory: 128 << 20}, Ports: []uint{80},
+					Network: Network{Ingress: Allow, Egress: Deny}, PersistentDisk: true, LifetimeSeconds: 60,
+				})
+			},
+			method: http.MethodPost, path: mine + "/snapshots/p1/vms",
+			body:   `{"name":"again","resources":{"cpus":1,"memory":134217728,"disk":0},"ports":[80],"network":{"ingress":"allow","egress":"deny"},"persistent_disk":true,"lifetime_seconds":60}`,
+			status: http.StatusCreated, answer: workloadtest.VM("v2", "again", false, "pending"),
+			check: func(t *testing.T, got any) { assert.Equal(t, "v2", got.(VMManifest).Metadata.UUID) },
 		},
 		{
 			name: "a snapshot is renamed", audience: Everyone,

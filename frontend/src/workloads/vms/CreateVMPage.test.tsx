@@ -9,13 +9,14 @@ import {WithAccess} from "../../test/WithAccess";
 import {CreateVMPage} from "./CreateVMPage";
 
 vi.mock("../../api/services", () => ({
-  Workloads: {CreateVM: vi.fn(), Snapshots: vi.fn(), VM: vi.fn(() => new Promise(() => undefined))},
+  Workloads: {CreateVM: vi.fn(), RestoreSnapshot: vi.fn(), Snapshots: vi.fn(), VM: vi.fn(() => new Promise(() => undefined))},
 }));
 
 describe("CreateVMPage", () => {
   beforeEach(() => {
     vi.mocked(Workloads.Snapshots).mockResolvedValue({items: [], pagination: {total_pages: 0, current_page: 1}} as never);
     vi.mocked(Workloads.CreateVM).mockReset();
+    vi.mocked(Workloads.RestoreSnapshot).mockReset();
     vi.mocked(Workloads.Snapshots).mockClear();
   });
 
@@ -42,7 +43,6 @@ describe("CreateVMPage", () => {
       network: {ingress: "allow", egress: "allow"},
       persistent_disk: true,
       lifetime_seconds: 0,
-      snapshot_uuid: "",
     });
   });
 
@@ -68,9 +68,9 @@ describe("CreateVMPage", () => {
       items: [{kind: "snapshot", metadata: {uuid: "s-1", name: "before"}, spec: {vm: {uuid: "v-0"}}, status: {state: "ready", disk: 4 * 1024 ** 3}, docker: true}],
       pagination: {total_pages: 1, current_page: 1},
     } as never);
-    vi.mocked(Workloads.CreateVM).mockResolvedValue(null as never);
+    vi.mocked(Workloads.RestoreSnapshot).mockResolvedValue(null as never);
     render(
-      <WithAccess>
+      <WithAccess access={access({abilities: abilities({snapshots: {list: true, restore: true}})})}>
         <NavigationProvider>
           <CreateVMPage snapshot="s-1" />
         </NavigationProvider>
@@ -80,20 +80,37 @@ describe("CreateVMPage", () => {
     await screen.findByDisplayValue(/before/);
     await userEvent.click(screen.getByRole("button", {name: "Create"}));
 
-    await waitFor(() => expect(Workloads.CreateVM).toHaveBeenCalled());
-    expect(vi.mocked(Workloads.CreateVM).mock.calls[0][0]).toMatchObject({kind: "docker", image: "", snapshot_uuid: "s-1"});
+    await waitFor(() => expect(Workloads.RestoreSnapshot).toHaveBeenCalled());
+    const [uuid, request] = vi.mocked(Workloads.RestoreSnapshot).mock.calls[0];
+    expect(uuid).toBe("s-1");
+    expect(request).toMatchObject({resources: {memory: 512 * 1024 * 1024, disk: 4 * 1024 ** 3}, ports: [80, 443, 8080]});
+    expect(request).not.toHaveProperty("kind");
+    expect(Workloads.CreateVM).not.toHaveBeenCalled();
   });
 
-  it("offers no snapshot to make it from when the session may not list them", async () => {
+  it("creates none from scratch for a session that may make one from a snapshot alone", async () => {
     render(
-      <WithAccess access={access({abilities: abilities({vms: {create: true}})})}>
+      <WithAccess access={access({abilities: abilities({snapshots: {list: true, restore: true}})})}>
         <NavigationProvider>
           <CreateVMPage />
         </NavigationProvider>
       </WithAccess>,
     );
 
-    expect(screen.getByRole("button", {name: "Create"})).toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Create"})).toBeDisabled();
+    expect(screen.getByText("From a snapshot")).toBeInTheDocument();
+  });
+
+  it("offers no snapshot to make it from when the session may not make one from them", async () => {
+    render(
+      <WithAccess access={access({abilities: abilities({vms: {create: true}, snapshots: {list: true}})})}>
+        <NavigationProvider>
+          <CreateVMPage />
+        </NavigationProvider>
+      </WithAccess>,
+    );
+
+    expect(screen.getByRole("button", {name: "Create"})).toBeEnabled();
     expect(screen.queryByText("From a snapshot")).not.toBeInTheDocument();
     expect(Workloads.Snapshots).not.toHaveBeenCalled();
   });

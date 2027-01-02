@@ -10,9 +10,9 @@ import (
 	"github.com/Tarhche/cli/internal/command"
 )
 
-// startAttemptRoute is where an attempt at an exam is started, or the one
-// in progress gone on with.
-const startAttemptRoute = "/api/exams/{uuid}/attempts"
+// attemptsRoute is where one's attempts at an exam are, in the language it is
+// asked in: read, or another started, or the one in progress gone on with.
+const attemptsRoute = "/api/exams/{correlation_uuid}/attempts"
 
 // startAttemptCommand starts an attempt at an exam, or goes on with the one
 // in progress, and writes its uuid.
@@ -40,7 +40,7 @@ func (c *startAttemptCommand) Description() string {
 }
 
 func (c *startAttemptCommand) Usage() string {
-	return c.group + " start [OPTIONS] EXAM_UUID"
+	return c.group + " start [OPTIONS] " + lookup("attendable-exam").KeyUsage()
 }
 
 func (c *startAttemptCommand) Configure(flags *console.FlagSet) {
@@ -59,7 +59,7 @@ func (c *startAttemptCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	exam := lookup("exam")
+	exam := lookup("attendable-exam")
 
 	key, err := exam.ParseKey(c.flags.Arg(0))
 	if err != nil {
@@ -72,7 +72,7 @@ func (c *startAttemptCommand) run(ctx context.Context) error {
 	}
 
 	var answer json.RawMessage
-	if err := client.Post(ctx, exam.Path(startAttemptRoute, key), map[string]any{"first_name": c.firstName, "last_name": c.lastName}, &answer); err != nil {
+	if err := client.InLanguage(exam.Language(attemptsRoute, key)).Post(ctx, exam.Path(attemptsRoute, key), map[string]any{"first_name": c.firstName, "last_name": c.lastName}, &answer); err != nil {
 		return failed(exam, key, err)
 	}
 

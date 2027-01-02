@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -29,13 +30,14 @@ func (s sites) reaches(site resource.Site) bool {
 	return site == resource.SiteApp || len(s[site]) > 0
 }
 
-// address is where path on site is: path itself on the app.
+// address is where path on site is, escaped as an address is, since a page
+// may be at a path of any letters: path itself on the app.
 func (s sites) address(site resource.Site, path string) string {
 	if site == resource.SiteApp {
 		return path
 	}
 
-	return s[site] + path
+	return s[site] + (&url.URL{Path: path}).EscapedPath()
 }
 
 // audienceOf is whose things a listing of everybody's, or of one's own, is
@@ -51,7 +53,7 @@ func audienceOf(everyone bool) resource.Audience {
 // allows reports whether the routes allow every one of ops.
 func (r Routes) allows(ops []operation) bool {
 	for _, op := range ops {
-		allowed := map[operation]bool{operationList: r.List, operationGet: r.Get, operationCreate: r.Create, operationUpdate: r.Update, operationDelete: r.Delete}[op]
+		allowed := map[operation]bool{operationList: r.List, operationGet: r.Get, operationCreate: r.Create, operationUpdate: r.Update, operationDelete: r.Delete, operationRevisions: r.Revisions}[op]
 		if !allowed {
 			return false
 		}
@@ -87,7 +89,7 @@ func linksOf(d resource.Definition, audiences []string, granted access.Granted, 
 			}
 		}
 
-		links[i] = ResourceLink{Name: link.Name, Kind: string(link.Kind), Resource: link.Resource, Filter: link.Filter, Audiences: offered}
+		links[i] = ResourceLink{Name: link.Name, Kind: string(link.Kind), Resource: link.Resource, Audiences: offered}
 	}
 
 	return links

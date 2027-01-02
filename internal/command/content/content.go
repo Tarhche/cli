@@ -1,12 +1,12 @@
 // Package content holds a group of commands for every resource the
-// dashboard manages that is not a workload: articles, comments, users,
-// roles and the rest, each built from its description in package resource.
+// dashboard manages that is not a workload: pages, comments, users, roles
+// and the rest, each built from its description in package resource.
 //
 // Every group has the commands its resource serves (ls, inspect, create,
 // update and rm) and a command for each of its actions; some have commands
 // of their own beside them (file upload, user password, ...). A key with
-// more than one field, as an article's, is given as one argument, its
-// fields joined by slashes: CORRELATION_UUID/LANGUAGE_CODE.
+// more than one field, as a page's, is given as one argument, its fields
+// joined by slashes: CORRELATION_UUID/LANGUAGE_CODE.
 package content
 
 import (
@@ -87,6 +87,8 @@ func newGroup(cli *command.Cli, d resource.Definition, name, path string, specia
 // its description, called path in full.
 func specials(cli *command.Cli, d resource.Definition, path string) []console.Command {
 	switch d.Name {
+	case "page":
+		return []console.Command{newRevisionsCommand(cli, d, path), newRemoveRevisionCommand(cli, d, path)}
 	case "file":
 		return []console.Command{newUploadCommand(cli, path), newDownloadCommand(cli, path)}
 	case "user":
@@ -102,7 +104,7 @@ func specials(cli *command.Cli, d resource.Definition, path string) []console.Co
 		return []console.Command{newActivityCommand(cli, d, path)}
 	case "attendable-exam":
 		return []console.Command{
-			newShowCommand(cli, "attempts", "Display one's attempts at an exam, and whether one may start another", path+" attempts [OPTIONS] UUID", "/api/exams/{uuid}/attempts"),
+			newShowCommand(cli, "attempts", "Display one's attempts at an exam, and whether one may start another", path+" attempts [OPTIONS] "+d.KeyUsage(), attemptsRoute, of(d)),
 		}
 	case "exam-attempt":
 		return []console.Command{
@@ -179,7 +181,7 @@ func singular(d resource.Definition) string {
 	return strings.ReplaceAll(d.Name, "-", " ")
 }
 
-// indefinite is one of a resource, as "an article" or "a user".
+// indefinite is one of a resource, as "an element" or "a user".
 func indefinite(d resource.Definition) string {
 	if strings.ContainsRune("aeio", rune(d.Name[0])) {
 		return "an " + singular(d)

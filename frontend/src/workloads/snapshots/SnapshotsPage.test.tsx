@@ -60,14 +60,14 @@ describe("SnapshotsPage", () => {
   });
 
   it("offers what the web dashboard does, in its order, as the session may", async () => {
-    renderPage({snapshots: {list: true, update: true, delete: true}, vms: {create: true, restore: true}});
+    renderPage({snapshots: {list: true, restore: true, update: true, delete: true}, vms: {restore: true}});
     await screen.findByText("before");
 
     expect(actionsOf("before")).toEqual(["Restore as new VM", "Restore onto a VM", "Rename", "Delete"]);
   });
 
   it("restores only a snapshot that is ready", async () => {
-    renderPage({snapshots: {list: true}, vms: {create: true, restore: true}});
+    renderPage({snapshots: {list: true, restore: true}, vms: {restore: true}});
     await screen.findByText("now");
 
     expect(rowOf("now").getByRole("button", {name: "Restore as new VM"})).toBeDisabled();
@@ -76,7 +76,7 @@ describe("SnapshotsPage", () => {
   });
 
   it("offers nothing the session may not do with its snapshots", async () => {
-    renderPage({snapshots: {list: true}});
+    renderPage({snapshots: {list: true}, vms: {create: true}});
     await screen.findByText("before");
 
     expect(actionsOf("before")).toEqual([]);

@@ -100,9 +100,9 @@ func TestWorkloads(t *testing.T) {
 		{
 			name: "a VM's log",
 			call: func(w *desktop.Workloads) (json.RawMessage, error) {
-				return w.VMLogs(ctx, "v-1", desktop.LogsQuery{From: "2026-11-22T09:00:00Z", To: "2026-11-22T10:00:00Z", Tail: 100})
+				return w.VMLogs(ctx, "v-1", desktop.LogsQuery{From: "2026-11-22T09:00:00Z", To: "2026-11-22T10:00:00Z", Before: "p-1"})
 			},
-			method: http.MethodGet, path: "/api/dashboard/my/workload/vms/v-1/logs", query: "from=2026-11-22T09%3A00%3A00Z&tail=100&to=2026-11-22T10%3A00%3A00Z",
+			method: http.MethodGet, path: "/api/dashboard/my/workload/vms/v-1/logs", query: "before=p-1&from=2026-11-22T09%3A00%3A00Z&to=2026-11-22T10%3A00%3A00Z",
 		},
 		{
 			name: "a VM's usage",
@@ -124,7 +124,18 @@ func TestWorkloads(t *testing.T) {
 		{
 			name:   "a snapshot taken",
 			call:   func(w *desktop.Workloads) (json.RawMessage, error) { return w.CreateSnapshot(ctx, "v-1", "before") },
-			method: http.MethodPost, path: "/api/dashboard/workload/vms/v-1/snapshots", body: `{"name":"before"}`,
+			method: http.MethodPost, path: "/api/dashboard/my/workload/vms/v-1/snapshots", body: `{"name":"before"}`,
+		},
+		{
+			name: "a vm made from a snapshot",
+			call: func(w *desktop.Workloads) (json.RawMessage, error) {
+				return w.RestoreSnapshot(ctx, "s-1", desktop.SnapshotVMRequest{
+					Name: "again", Resources: desktop.VMResources{CPUs: 1, Memory: 2}, Ports: []uint{80},
+					Network: desktop.VMNetwork{Ingress: "allow", Egress: "deny"}, PersistentDisk: true, LifetimeSeconds: 60,
+				})
+			},
+			method: http.MethodPost, path: "/api/dashboard/my/workload/snapshots/s-1/vms",
+			body: `{"name":"again","resources":{"cpus":1,"memory":2,"disk":0},"ports":[80],"network":{"ingress":"allow","egress":"deny"},"persistent_disk":true,"lifetime_seconds":60}`,
 		},
 		{
 			name:   "a snapshot renamed",

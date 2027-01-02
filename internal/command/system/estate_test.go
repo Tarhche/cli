@@ -27,8 +27,8 @@ import (
 
 const (
 	profileAnswer      = `{"uuid":"user-1","name":"Jane Doe","email":"jane@example.com","username":"jane","language_code":"en"}`
-	rolesAnswer        = `{"items":[{"uuid":"role-1","translations":{"en":{"title":"Administrator"},"fa":{"title":"مدیر"}},"statements":[]},{"uuid":"role-2","translations":{"en":{"title":"Writer"}},"statements":[]}]}`
-	subscriptionAnswer = `{"subscription":{"uuid":"plan-1","names":{"en":"Pro","fa":"ویژه"},"quotas":{"vms":{"max":5,"cpus":2,"memory":1073741824,"disk":10737418240,"enforcement":{"mode":"soft"}},"snapshots":{"max":10,"enforcement":{"mode":"soft"}},"uploads":{"max_size":1048576,"enforcement":{"mode":"soft"}}}},"usage":{"vms":2,"snapshots":1,"files":3},"over":[]}`
+	rolesAnswer        = `{"items":[{"correlation_uuid":"role-1","corrolated_items":[{"title":"Administrator","description":"","language":{"code":"en","name":"English"}},{"title":"مدیر","description":"","language":{"code":"fa","name":"Persian"}}]},{"correlation_uuid":"role-2","corrolated_items":[{"title":"Writer","description":"","language":{"code":"en","name":"English"}}]}],"statements":[]}`
+	subscriptionAnswer = `{"subscription":{"correlation_uuid":"plan-1","name":"Pro","language":{"code":"en","name":"English"},"quotas":{"vms":{"max":5,"cpus":2,"memory":1073741824,"disk":10737418240,"enforcement":{"mode":"soft"}},"snapshots":{"max":10,"enforcement":{"mode":"soft"}},"uploads":{"max_size":1048576,"enforcement":{"mode":"soft"}}}},"usage":{"vms":2,"snapshots":1,"files":3},"over":[]}`
 )
 
 // visits records the routes an estate was asked, in order.

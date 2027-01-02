@@ -5,14 +5,14 @@ import {abilities, access, definition} from "../test/access";
 import {render} from "../test/render";
 import {Navbar} from "./Navbar";
 
-const articles = definition("article", "Content", ["mine", "everyone"]);
+const pages = definition("page", "Content", ["mine", "everyone"]);
 const users = definition("user", "Administration", ["everyone"]);
 
 describe("Navbar", () => {
   it("offers the workload's pages, then a section of resources each", () => {
-    render(<Navbar view={{page: "vm", uuid: "v-1"}} access={access({definitions: [articles, users]})} navigate={vi.fn()} />);
+    render(<Navbar view={{page: "vm", uuid: "v-1"}} access={access({definitions: [pages, users]})} navigate={vi.fn()} />);
 
-    for (const label of ["Containers", "VMs", "Images", "Volumes", "Networks", "Stacks", "Snapshots", "Port forwards", "Content", "article", "Administration", "user"]) {
+    for (const label of ["Containers", "VMs", "Images", "Volumes", "Networks", "Stacks", "Snapshots", "Port forwards", "Content", "page", "Administration", "user"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
 
@@ -21,13 +21,13 @@ describe("Navbar", () => {
 
   it("goes where it is asked", async () => {
     const navigate = vi.fn();
-    render(<Navbar view={{page: "containers"}} access={access({definitions: [articles]})} navigate={navigate} />);
+    render(<Navbar view={{page: "containers"}} access={access({definitions: [pages]})} navigate={navigate} />);
 
     await userEvent.click(screen.getByText("Snapshots"));
-    await userEvent.click(screen.getByText("article"));
+    await userEvent.click(screen.getByText("page"));
 
     expect(navigate).toHaveBeenNthCalledWith(1, {page: "snapshots"});
-    expect(navigate).toHaveBeenNthCalledWith(2, {page: "resource", name: "article"});
+    expect(navigate).toHaveBeenNthCalledWith(2, {page: "resource", name: "page"});
   });
 
   it("offers only the workload's pages whose listing the session may read", () => {

@@ -58,20 +58,20 @@ func TestRegister(t *testing.T) {
 
 		help, _ := output()
 		assert.Equal(t, []string{
-			"article", "attendable-exam", "audit-log", "bookmark", "comment", "config", "contact", "element", "exam",
-			"exam-attempt", "file", "language", "license", "license-template", "profile", "question", "role", "subscription", "user",
+			"attendable-exam", "audit-log", "bookmark", "comment", "config", "contact", "element", "exam",
+			"exam-attempt", "file", "language", "license", "license-template", "page", "profile", "question", "role", "subscription", "user",
 		}, listedUnder(help, "The command groups are:"))
 		assert.Equal(t, []string{"overview", "permissions"}, listedUnder(help, "The commands are:"))
 	})
 
 	groups := map[string][]string{
-		"article":          {"create", "inspect", "list", "ls", "rm", "update"},
+		"page":             {"create", "inspect", "list", "ls", "revisions", "rm", "rm-revision", "update"},
 		"attendable-exam":  {"attempts", "inspect", "list", "ls"},
 		"audit-log":        {"activity", "list", "ls"},
 		"bookmark":         {"list", "ls", "rm"},
-		"comment":          {"create", "inspect", "list", "ls", "rm", "update"},
+		"comment":          {"create", "inspect", "list", "ls", "not-spam", "rm", "spam", "update"},
 		"config":           {"set", "show"},
-		"contact":          {"inspect", "list", "ls", "read", "rm", "unread"},
+		"contact":          {"inspect", "list", "ls", "not-spam", "read", "rm", "spam", "unread"},
 		"element":          {"create", "inspect", "list", "ls", "rm", "update"},
 		"exam":             {"create", "inspect", "list", "ls", "rm", "update"},
 		"exam-attempt":     {"answer", "finish", "inspect", "list", "ls", "show", "start"},
@@ -117,24 +117,24 @@ func TestRegister(t *testing.T) {
 
 		c, output := registered(t, nil)
 
-		require.Equal(t, console.ExitSuccess, c.Run(context.Background(), []string{command.Name, "article", "list", "--help"}))
+		require.Equal(t, console.ExitSuccess, c.Run(context.Background(), []string{command.Name, "page", "list", "--help"}))
 
 		help, _ := output()
-		assert.Contains(t, help, "tarhche article list [OPTIONS]")
+		assert.Contains(t, help, "tarhche page list [OPTIONS]")
 	})
 
 	for _, test := range []struct {
 		args  []string
 		route string
 	}{
-		{args: []string{"article", "ls"}, route: "GET /api/dashboard/my/articles?page=1"},
+		{args: []string{"page", "ls"}, route: "GET /api/dashboard/my/pages?page=1"},
 		{args: []string{"profile", "roles"}, route: "GET /api/dashboard/profile/roles?page=1"},
 		{args: []string{"profile", "sessions", "ls"}, route: "GET /api/dashboard/profile/sessions?page=1"},
 		{args: []string{"profile", "sessions", "rm-others"}, route: "DELETE /api/dashboard/profile/sessions/others"},
 		{args: []string{"permissions"}, route: "GET /api/dashboard/permissions?page=1"},
 		{args: []string{"overview"}, route: "GET /api/dashboard/overview"},
 		{args: []string{"config", "show"}, route: "GET /api/dashboard/config"},
-		{args: []string{"attendable-exam", "attempts", "x1"}, route: "GET /api/exams/x1/attempts"},
+		{args: []string{"attendable-exam", "attempts", "x1/fa"}, route: "GET /api/exams/x1/attempts"},
 		{args: []string{"exam-attempt", "show", "a1"}, route: "GET /api/exam-attempts/a1"},
 	} {
 		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
@@ -206,7 +206,7 @@ func TestLookup(t *testing.T) {
 	t.Run("a resource described", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, "articles", lookup("article").Plural)
+		assert.Equal(t, "pages", lookup("page").Plural)
 	})
 
 	t.Run("one that is not is a mistake in the wiring", func(t *testing.T) {
@@ -242,7 +242,7 @@ func TestIndefinite(t *testing.T) {
 	t.Parallel()
 
 	for name, want := range map[string]string{
-		"article":      "an article",
+		"page":         "a page",
 		"exam-attempt": "an exam attempt",
 		"element":      "an element",
 		"user":         "a user",
@@ -275,12 +275,12 @@ func TestUsageError(t *testing.T) {
 func TestParseKeys(t *testing.T) {
 	t.Parallel()
 
-	article := lookup("article")
+	page := lookup("page")
 
 	parsed := func(t *testing.T, args ...string) *console.FlagSet {
 		t.Helper()
 
-		flags := console.NewFlagSet("tarhche article rm", nil)
+		flags := console.NewFlagSet("tarhche page rm", nil)
 		require.NoError(t, flags.Parse(args))
 
 		return flags
@@ -289,7 +289,7 @@ func TestParseKeys(t *testing.T) {
 	t.Run("each as the resource takes it", func(t *testing.T) {
 		t.Parallel()
 
-		keys, err := parseKeys(parsed(t, "c1/en", "c2/fa"), article)
+		keys, err := parseKeys(parsed(t, "c1/en", "c2/fa"), page)
 
 		require.NoError(t, err)
 		assert.Equal(t, [][]string{{"c1", "en"}, {"c2", "fa"}}, keys)
@@ -298,7 +298,7 @@ func TestParseKeys(t *testing.T) {
 	t.Run("one it does not take is a usage error", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := parseKeys(parsed(t, "c1/en", "c2"), article)
+		_, err := parseKeys(parsed(t, "c1/en", "c2"), page)
 
 		var usage command.UsageError
 		require.ErrorAs(t, err, &usage)

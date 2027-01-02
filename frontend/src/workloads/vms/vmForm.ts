@@ -1,4 +1,4 @@
-import type {VMRequest} from "../../api/services";
+import type {SnapshotVMRequest, VMRequest} from "../../api/services";
 
 /** What a VM is: a machine somebody opens a terminal in, or a Docker VM. */
 export type VMKind = "machine" | "docker";
@@ -99,15 +99,21 @@ export function isPort(tag: string): boolean {
 /** The VM the form asks for, as the API takes it. */
 export function vmRequestOf(form: VMForm): VMRequest {
   return {
-    name: form.name.trim(),
+    ...snapshotVMRequestOf(form),
     kind: form.kind,
     image: form.kind === "machine" ? form.image.trim() : "",
+  };
+}
+
+/** The VM the form asks for from a snapshot, as the API takes it: its kind and its image are the snapshot's. */
+export function snapshotVMRequestOf(form: VMForm): SnapshotVMRequest {
+  return {
+    name: form.name.trim(),
     resources: {cpus: form.cpus, memory: Math.round(form.memoryMiB * MiB), disk: Math.round(form.diskGiB * GiB)},
     ports: form.ports.filter(isPort).map(Number),
     network: {ingress: form.ingress ? "allow" : "deny", egress: form.egress ? "allow" : "deny"},
     persistent_disk: form.persistentDisk,
     lifetime_seconds: Number(form.lifetimeSeconds),
-    snapshot_uuid: form.snapshot ?? "",
   };
 }
 
@@ -125,7 +131,6 @@ const FIELDS: [string, VMField][] = [
   ["network", "ingress"],
   ["lifetime_seconds", "lifetime"],
   ["snapshot_uuid", "snapshot"],
-  ["snapshot", "snapshot"],
 ];
 
 /** The field of the form what the API refused of its field is said beside. */

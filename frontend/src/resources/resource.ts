@@ -3,15 +3,29 @@ import type {ResourceAction, ResourceDefinition, ResourceFilter, ResourceLink, R
 /** Whose things a page shows: one's own, or everybody's. */
 export type Audience = "mine" | "everyone";
 
-/** What each audience is called on a page. */
-export const AUDIENCE_LABELS: Record<Audience, string> = {
+/** A listing a page shows: an audience's things, or what was taken for spam of everybody's, which no other listing has. */
+export type Listed = Audience | "spam";
+
+/** What each listing is called on a page. */
+export const LISTING_LABELS: Record<Listed, string> = {
   mine: "Mine",
   everyone: "Everybody's",
+  spam: "Spam",
 };
 
 /** The audiences a resource is listed to, one's own first. */
 export function audiencesOf(definition: ResourceDefinition): Audience[] {
   return (definition.audiences ?? []).filter((audience): audience is Audience => audience === "mine" || audience === "everyone");
+}
+
+/** The listings of a resource the session may read, spam last. */
+export function listingsOf(definition: ResourceDefinition): Listed[] {
+  return definition.spam ? [...audiencesOf(definition), "spam"] : audiencesOf(definition);
+}
+
+/** Whose things a listing is of. */
+export function audienceOf(listed: Listed): Audience {
+  return listed === "spam" ? "everyone" : listed;
 }
 
 /** What an audience of a resource can be asked. */
@@ -58,14 +72,19 @@ export function rowActions(actions: ResourceAction[], row: Row): ResourceAction[
   return actions.filter((action) => (row.actions ?? []).includes(action.name));
 }
 
-/** The audience a page shows: the one chosen while it may still be listed, else the first that may. */
-export function audienceShown(audiences: Audience[], chosen: Audience): Audience {
-  return audiences.includes(chosen) ? chosen : (audiences[0] ?? chosen);
+/** The listing a page shows: the one chosen while it may still be read, else the first that may. */
+export function listingShown(listings: Listed[], chosen: Listed): Listed {
+  return listings.includes(chosen) ? chosen : (listings[0] ?? chosen);
 }
 
-/** The filters the listing of an audience of a resource takes. */
-export function filtersFor(definition: ResourceDefinition, audience: Audience): ResourceFilter[] {
-  return (definition.filters ?? []).filter((filter) => (filter.audiences ?? []).length === 0 || filter.audiences.includes(audience));
+/** The filters a listing of a resource takes: that of spam takes none. */
+export function filtersFor(definition: ResourceDefinition, listed: Listed): ResourceFilter[] {
+  return (definition.filters ?? []).filter((filter) => listed !== "spam" && ((filter.audiences ?? []).length === 0 || filter.audiences.includes(listed)));
+}
+
+/** The filters a link to another listing of the app opens it narrowed by, which it leads to as a query. */
+export function filtersOf(to: string): Record<string, string> {
+  return Object.fromEntries(new URLSearchParams(to));
 }
 
 /** What a row is called where it is named: the first thing it says, or its key. */

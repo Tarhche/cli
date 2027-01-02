@@ -17,18 +17,41 @@ func columns(templates ...string) string {
 	return strings.Join(templates, "\t")
 }
 
-// languages is a column of a field holding something by language code, as
-// "Admin (en), مدیر (fa)", each through value.
-func languages(field, value string) string {
-	return `{{$first := true}}{{range $code, $value := .` + field + `}}{{if $first}}{{$first = false}}{{else}}, {{end}}` + value + ` ({{$code}}){{end}}`
+// corrolated is the field of a listed item holding it in each language it is
+// in, as the API spells it.
+const corrolated = "corrolated_items"
+
+// corrolatedID identifies a row of a thing in one of its languages.
+const corrolatedID = `{{.correlation_uuid}}/{{.language.code}}`
+
+// corrolatedKey is the key of a thing in one of its languages: the
+// correlation uuid its languages share, and the language's code.
+func corrolatedKey() []string {
+	return []string{"correlation_uuid", LanguageKey}
 }
+
+// one is the route of one of what list lists, in one of its languages.
+func one(list string) string {
+	return list + "/{correlation_uuid}/{language_code}"
+}
+
+// onePage is the path of the web dashboard's page of a row of what it lists
+// at list, in the row's language.
+func onePage(list string) string {
+	return list + `/{{.correlation_uuid}}/{{.language.code}}`
+}
+
+// lastDefault is a template writing "true" of a default thing that is in no
+// other language, which is not deleted: one that is goes on without the
+// language deleted.
+const lastDefault = `{{if .is_default}}{{if lt .versions 2}}true{{end}}{{end}}`
 
 // fullName is a column of whom a row names in two fields, a first and a last
 // name, either of which it may leave out.
 const fullName = `{{with .first_name}}{{.}} {{end}}{{default "" .last_name}}`
 
 // ifMoment is a template writing inner of a row whose field is a moment that
-// is set: an article published, a message read.
+// is set: a message read.
 func ifMoment(field, inner string) string {
 	return `{{if ago .` + field + `}}` + inner + `{{end}}`
 }
@@ -37,6 +60,24 @@ func ifMoment(field, inner string) string {
 // that is set: a message nobody read.
 func unlessMoment(field, inner string) string {
 	return `{{if not (ago .` + field + `)}}` + inner + `{{end}}`
+}
+
+// oncePassed is a template writing inner of a row whose field is a moment
+// that is set and is not ahead: a page published by now.
+func oncePassed(field, inner string) string {
+	return ifMoment(field, `{{if ne (truncate (ago .`+field+`) 3) "in "}}`+inner+`{{end}}`)
+}
+
+// inLanguage is the address of a path of the website, whose own says no
+// language, in a language: "/en/about", and "/en" for "/".
+func inLanguage(language, path string) string {
+	return `/` + language + `{{if ne ` + path + ` "/"}}{{` + path + `}}{{end}}`
+}
+
+// withoutWildcards is a template writing inner of a row whose field is a
+// pattern only one path matches, which is that path.
+func withoutWildcards(field, inner string) string {
+	return `{{if eq (len (split .` + field + ` "*")) 1}}{{if eq (len (split .` + field + ` "?")) 1}}` + inner + `{{end}}{{end}}`
 }
 
 // edit is a link to the page of the web dashboard a row is changed on,
@@ -57,44 +98,57 @@ func public(name string, kind LinkKind, path string, audiences ...Audience) Link
 	return Link{Name: name, Kind: kind, Site: SiteWeb, Path: path, Audiences: audiences}
 }
 
-// articlePage is the path of the public page of the article a row names by
-// its correlation uuid and language code fields.
-func articlePage(uuid, language string) string {
-	return `/{{.` + language + `}}/articles/{{.` + uuid + `}}`
+// spamActions mark what is at path as spam, or as not spam, each offered of
+// what is not that yet. The estate's spam detector learns from both.
+func spamActions(things, path string) []Action {
+	return []Action{
+		{
+			Name: "spam", Description: "Mark one or more " + things + " as spam", Method: http.MethodPut, Path: path + "/spam",
+			Title: "Mark as spam", When: `{{if .` + SpamField + `}}{{else}}true{{end}}`,
+		},
+		{
+			Name: "not-spam", Description: "Mark one or more " + things + " as not spam", Method: http.MethodPut, Path: path + "/not-spam",
+			Title: "Not spam", When: `{{if .` + SpamField + `}}true{{end}}`,
+		},
+	}
 }
 
-// content are what is published: articles and what hangs off them.
+// content are what is published: pages and what hangs off them.
 var content = []Definition{
 	{
-		Name:        "article",
-		Plural:      "articles",
-		Title:       "Articles",
-		Description: "Articles, each in the languages it is written in: a version per language, keyed by the correlation uuid the versions share and its language code.",
+		Name:        "page",
+		Plural:      "pages",
+		Title:       "Pages",
+		Description: "Pages of the website, each shown at the paths its pattern matches, in the languages it is written in: one per language, keyed by the correlation uuid its languages share and its language code.",
 		Section:     SectionContent,
-		Key:         []string{"correlation_uuid", "language_code"},
+		Key:         corrolatedKey(),
 		Everyone: Paths{
-			List:   "/api/dashboard/articles",
-			Get:    "/api/dashboard/articles/{correlation_uuid}/{language_code}",
-			Create: "/api/dashboard/articles",
-			Update: "/api/dashboard/articles",
-			Delete: "/api/dashboard/articles/{correlation_uuid}/{language_code}",
+			List:      "/api/dashboard/pages",
+			Get:       one("/api/dashboard/pages"),
+			Create:    "/api/dashboard/pages",
+			Update:    "/api/dashboard/pages",
+			Delete:    one("/api/dashboard/pages"),
+			Revisions: one("/api/dashboard/pages") + "/revisions",
 		},
 		Mine: Paths{
-			List:   "/api/dashboard/my/articles",
-			Get:    "/api/dashboard/my/articles/{correlation_uuid}/{language_code}",
-			Update: "/api/dashboard/my/articles",
-			Delete: "/api/dashboard/my/articles/{correlation_uuid}/{language_code}",
+			List:      "/api/dashboard/my/pages",
+			Get:       one("/api/dashboard/my/pages"),
+			Update:    "/api/dashboard/my/pages",
+			Delete:    one("/api/dashboard/my/pages"),
+			Revisions: one("/api/dashboard/my/pages") + "/revisions",
 		},
-		Versions: "corrolated_items",
-		Table:    columns(`{{.correlation_uuid}}`, `{{.language.code}}`, flattened("title", 50), `{{.author.name}}`, `{{ago .published_at}}`),
-		Headers:  map[string]string{"code": "LANGUAGE", "name": "AUTHOR", "published_at": "PUBLISHED"},
-		ID:       `{{.correlation_uuid}}/{{.language.code}}`,
+		Versions: corrolated,
+		Moments:  []string{"published_at"},
+		Table:    columns(`{{.correlation_uuid}}`, `{{.language.code}}`, flattened("title", 50), `{{.pattern}}`, `{{.author.name}}`, `{{ago .published_at}}`),
+		Headers:  map[string]string{"code": "LANGUAGE", "pattern": "PATH", "name": "AUTHOR", "published_at": "PUBLISHED"},
+		ID:       corrolatedID,
 		App: App{
-			Table: columns(flattened("title", 60), `{{.language.code}}`, `{{.author.name}}`, `{{default "Not published" (ago .published_at)}}`),
-			New:   New{Name: "New article", Path: "/dashboard/articles/new"},
+			Table: columns(flattened("title", 60), `{{.pattern}}`, `{{.language.code}}`, `{{.author.name}}`, `{{default "Draft" (ago .published_at)}}`),
+			New:   New{Name: "New page", Path: "/dashboard/pages/new"},
 			Links: []Link{
-				public("View article", LinkView, ifMoment("published_at", articlePage("correlation_uuid", "language.code"))),
-				edit("Edit article", `/dashboard/articles/{{.correlation_uuid}}/{{.language.code}}`),
+				edit("Edit page", onePage("/dashboard/pages")),
+				{Name: "Revisions", Kind: LinkList, Site: SiteWeb, Path: onePage("/dashboard/pages") + "/revisions", Requires: []Operation{OperationRevisions}},
+				public("Open the page", LinkPublic, oncePassed("published_at", withoutWildcards("pattern", inLanguage(`{{.language.code}}`, ".pattern")))),
 			},
 		},
 	},
@@ -102,7 +156,7 @@ var content = []Definition{
 		Name:        "comment",
 		Plural:      "comments",
 		Title:       "Comments",
-		Description: "Comments on articles, shown once they are approved.",
+		Description: "Comments on pages, shown once they are approved.",
 		Section:     SectionContent,
 		Key:         []string{"uuid"},
 		Everyone: Paths{
@@ -118,13 +172,14 @@ var content = []Definition{
 			Update: "/api/dashboard/my/comments",
 			Delete: "/api/dashboard/my/comments/{uuid}",
 		},
-		Defaults: map[string]any{"object_type": "article"},
+		Spam:     "/api/dashboard/comments/spam",
+		Actions:  spamActions("comments", "/api/dashboard/comments/{uuid}"),
+		Defaults: map[string]any{"object_type": "page"},
 		Table:    columns(`{{.uuid}}`, flattened("body", 40), `{{with .author}}{{.name}}{{end}}`, `{{.object_uuid}}`, `{{.language_code}}`, `{{ago .approved_at}}`, `{{ago .created_at}}`),
-		Headers:  map[string]string{"object_uuid": "ARTICLE", "language_code": "LANGUAGE", "approved_at": "APPROVED", "created_at": "CREATED"},
+		Headers:  map[string]string{"object_uuid": "PAGE", "language_code": "LANGUAGE", "approved_at": "APPROVED", "created_at": "CREATED"},
 		App: App{
 			Table: columns(flattened("body", 60), `{{with .author}}{{.name}}{{end}}`, `{{default "Not approved" (ago .approved_at)}}`, `{{ago .created_at}}`),
 			Links: []Link{
-				public("View comment", LinkView, articlePage("object_uuid", "language_code")),
 				edit("Edit comment", `/dashboard/comments/{{.uuid}}`, AudienceEveryone),
 			},
 		},
@@ -155,22 +210,28 @@ var content = []Definition{
 		Name:        "element",
 		Plural:      "elements",
 		Title:       "Elements",
-		Description: "Widgets shown on the pages whose paths match their venues, each pointing at articles.",
+		Description: "What pages are built of beside their text: lists of pages, exams, menus and the rest, each made once in every language it is put on a page in.",
 		Section:     SectionContent,
-		Key:         []string{"uuid"},
+		Key:         corrolatedKey(),
 		Everyone: Paths{
 			List:   "/api/dashboard/elements",
-			Get:    "/api/dashboard/elements/{uuid}",
+			Get:    one("/api/dashboard/elements"),
 			Create: "/api/dashboard/elements",
 			Update: "/api/dashboard/elements",
-			Delete: "/api/dashboard/elements/{uuid}",
+			Delete: one("/api/dashboard/elements"),
 		},
-		Table:   columns(`{{.uuid}}`, `{{.body_type}}`, `{{join .venues ", "}}`, `{{ago .updated_at}}`),
-		Headers: map[string]string{"body_type": "TYPE", "updated_at": "UPDATED"},
+		Versions: corrolated,
+		Filters: []Filter{
+			{Name: LanguageKey, Description: "only the elements in a language"},
+			{Name: "shared", Description: "only the elements made to be put on any page, not the pieces of one", Values: []string{"true"}},
+		},
+		Table:   columns(`{{.correlation_uuid}}`, `{{.language.code}}`, flattened("name", 40), `{{.body_type}}`, `{{ago .updated_at}}`),
+		Headers: map[string]string{"code": "LANGUAGE", "body_type": "TYPE", "updated_at": "UPDATED"},
+		ID:      corrolatedID,
 		App: App{
-			Table: columns(`{{.body_type}}`, `{{join .venues ", "}}`, `{{ago .updated_at}}`),
+			Table: columns(flattened("name", 60), `{{.body_type}}`, `{{.language.code}}`, `{{ago .updated_at}}`),
 			New:   New{Name: "New element", Path: "/dashboard/elements/new"},
-			Links: []Link{edit("Edit element", `/dashboard/elements/{{.uuid}}`)},
+			Links: []Link{edit("Edit element", onePage("/dashboard/elements"))},
 		},
 	},
 	{
@@ -185,7 +246,8 @@ var content = []Definition{
 			Get:    "/api/dashboard/contact-us/{uuid}",
 			Delete: "/api/dashboard/contact-us/{uuid}",
 		},
-		Actions: []Action{
+		Spam: "/api/dashboard/contact-us/spam",
+		Actions: append([]Action{
 			{
 				Name: "read", Description: "Mark one or more messages read", Method: http.MethodPut, Path: "/api/dashboard/contact-us/{uuid}/read", Body: map[string]any{"read": true},
 				Title: "Mark as read", When: unlessMoment("read_at", "true"),
@@ -194,7 +256,7 @@ var content = []Definition{
 				Name: "unread", Description: "Mark one or more messages unread", Method: http.MethodPut, Path: "/api/dashboard/contact-us/{uuid}/read", Body: map[string]any{"read": false},
 				Title: "Mark as unread", When: ifMoment("read_at", "true"),
 			},
-		},
+		}, spamActions("messages", "/api/dashboard/contact-us/{uuid}")...),
 		Table:   columns(`{{.uuid}}`, flattened("subject", 40), `{{default "" .email}}`, `{{default "" .phone}}`, `{{ago .read_at}}`, `{{ago .created_at}}`),
 		Headers: map[string]string{"read_at": "READ", "created_at": "RECEIVED"},
 		App: App{
@@ -212,30 +274,32 @@ var learning = []Definition{
 		Title:       "Questions",
 		Description: "Questions exams draw from: a choice of one or more options, a text, or code an examiner runs.",
 		Section:     SectionLearning,
-		Key:         []string{"uuid"},
+		Key:         corrolatedKey(),
 		Everyone: Paths{
 			List:   "/api/dashboard/questions",
-			Get:    "/api/dashboard/questions/{uuid}",
+			Get:    one("/api/dashboard/questions"),
 			Create: "/api/dashboard/questions",
 			Update: "/api/dashboard/questions",
-			Delete: "/api/dashboard/questions/{uuid}",
+			Delete: one("/api/dashboard/questions"),
 		},
 		Mine: Paths{
 			List:   "/api/dashboard/my/questions",
-			Get:    "/api/dashboard/my/questions/{uuid}",
+			Get:    one("/api/dashboard/my/questions"),
 			Update: "/api/dashboard/my/questions",
-			Delete: "/api/dashboard/my/questions/{uuid}",
+			Delete: one("/api/dashboard/my/questions"),
 		},
+		Versions: corrolated,
 		Filters: []Filter{
-			{Name: "language_code", Description: "only the questions in a language"},
+			{Name: LanguageKey, Description: "only the questions in a language"},
 			{Name: "kind", Description: "only the questions of a kind", Values: []string{"single_choice", "multiple_choice", "text", "code"}},
 		},
-		Table:   columns(`{{.uuid}}`, `{{.kind}}`, `{{.language_code}}`, `{{default "" .difficulty}}`, flattened("prompt", 50)),
-		Headers: map[string]string{"language_code": "LANGUAGE"},
+		Table:   columns(`{{.correlation_uuid}}`, `{{.kind}}`, `{{.language.code}}`, `{{default "" .difficulty}}`, flattened("prompt", 50)),
+		Headers: map[string]string{"code": "LANGUAGE"},
+		ID:      corrolatedID,
 		App: App{
-			Table: columns(flattened("prompt", 60), `{{.kind}}`, `{{default "" .difficulty}}`, `{{.language_code}}`),
+			Table: columns(flattened("prompt", 60), `{{.kind}}`, `{{default "" .difficulty}}`, `{{.language.code}}`),
 			New:   New{Name: "New question", Path: "/dashboard/questions/new"},
-			Links: []Link{edit("Edit", `/dashboard/questions/{{.uuid}}`)},
+			Links: []Link{edit("Edit", onePage("/dashboard/questions"))},
 		},
 	},
 	{
@@ -244,32 +308,33 @@ var learning = []Definition{
 		Title:       "Exams",
 		Description: "Exams of stages, each drawing its questions at random, passed at a score and issuing a license from a template.",
 		Section:     SectionLearning,
-		Key:         []string{"uuid"},
+		Key:         corrolatedKey(),
 		Everyone: Paths{
 			List:   "/api/dashboard/exams",
-			Get:    "/api/dashboard/exams/{uuid}",
+			Get:    one("/api/dashboard/exams"),
 			Create: "/api/dashboard/exams",
 			Update: "/api/dashboard/exams",
-			Delete: "/api/dashboard/exams/{uuid}",
+			Delete: one("/api/dashboard/exams"),
 		},
 		Mine: Paths{
 			List:   "/api/dashboard/my/exams",
-			Get:    "/api/dashboard/my/exams/{uuid}",
+			Get:    one("/api/dashboard/my/exams"),
 			Update: "/api/dashboard/my/exams",
-			Delete: "/api/dashboard/my/exams/{uuid}",
+			Delete: one("/api/dashboard/my/exams"),
 		},
+		Versions: corrolated,
 		Filters: []Filter{
-			{Name: "language_code", Description: "only the exams in a language"},
+			{Name: LanguageKey, Description: "only the exams in a language"},
 		},
-		Table:   columns(`{{.uuid}}`, `{{.language_code}}`, flattened("title", 40), `{{.stages}}`, `{{.passing_score}}%`, `{{.attempts.total}}`, `{{.attempts.in_progress}}`, `{{.attempts.passed}}`),
-		Headers: map[string]string{"language_code": "LANGUAGE", "passing_score": "PASSING SCORE", "total": "ATTEMPTS"},
+		Table:   columns(`{{.correlation_uuid}}`, `{{.language.code}}`, flattened("title", 40), `{{.stages}}`, `{{.passing_score}}%`, `{{.attempts.total}}`, `{{.attempts.in_progress}}`, `{{.attempts.passed}}`),
+		Headers: map[string]string{"code": "LANGUAGE", "passing_score": "PASSING SCORE", "total": "ATTEMPTS"},
+		ID:      corrolatedID,
 		App: App{
-			Table: columns(flattened("title", 50), `{{.language_code}}`, `{{.stages}}`, `{{.passing_score}}%`, `{{.attempts.total}}`, `{{.attempts.passed}}`),
+			Table: columns(flattened("title", 50), `{{.language.code}}`, `{{.stages}}`, `{{.passing_score}}%`, `{{.attempts.total}}`, `{{.attempts.passed}}`),
 			New:   New{Name: "New exam", Path: "/dashboard/exams/new"},
 			Links: []Link{
-				edit("Edit", `/dashboard/exams/{{.uuid}}`),
-				{Name: "Attempts", Kind: LinkList, Site: SiteApp, Resource: "exam-attempt", Filter: "exam_uuid", Path: `{{.uuid}}`},
-				public("Public page", LinkPublic, `/{{.language_code}}/exams/{{.uuid}}`),
+				edit("Edit", onePage("/dashboard/exams")),
+				{Name: "Attempts", Kind: LinkList, Site: SiteApp, Resource: "exam-attempt", Path: `exam_uuid={{.correlation_uuid}}&language_code={{.language.code}}`},
 			},
 		},
 	},
@@ -279,21 +344,21 @@ var learning = []Definition{
 		Title:       "Attendable exams",
 		Description: "The exams one may attempt, or is attempting, as one's roles allow attending them.",
 		Section:     SectionLearning,
-		Key:         []string{"uuid"},
+		Key:         corrolatedKey(),
 		Mine: Paths{
 			List: "/api/dashboard/attendable-exams",
-			Get:  "/api/exams/{uuid}",
+			Get:  "/api/exams/{correlation_uuid}",
 		},
 		Filters: []Filter{
-			{Name: "language_code", Description: "only the exams in a language"},
+			{Name: LanguageKey, Description: "only the exams in a language"},
 		},
-		Table:   columns(`{{.uuid}}`, `{{.language_code}}`, flattened("title", 40), `{{.questions}}`, `{{.passing_score}}%`, `{{default "unlimited" .attempts_left}}`, `{{default "" .in_progress_uuid}}`),
+		Table:   columns(`{{.correlation_uuid}}`, `{{.language_code}}`, flattened("title", 40), `{{.questions}}`, `{{.passing_score}}%`, `{{default "unlimited" .attempts_left}}`, `{{default "" .in_progress_uuid}}`),
 		Headers: map[string]string{"language_code": "LANGUAGE", "passing_score": "PASSING SCORE", "in_progress_uuid": "IN PROGRESS"},
 		App: App{
 			Table: columns(flattened("title", 50), `{{.language_code}}`, `{{.questions}}`, `{{.passing_score}}%`, `{{default "unlimited" .attempts_left}}`, `{{if .in_progress_uuid}}yes{{end}}`),
 			Links: []Link{
 				public("Continue your attempt", LinkPublic, `{{with .in_progress_uuid}}/{{$.language_code}}/exams/attempts/{{.}}{{end}}`),
-				public("Start the exam", LinkPublic, `{{with .in_progress_uuid}}{{else}}/{{.language_code}}/exams/{{.uuid}}{{end}}`),
+				public("Start the exam", LinkPublic, `{{with .in_progress_uuid}}{{else}}/{{.language_code}}/exams/{{.correlation_uuid}}{{end}}`),
 			},
 		},
 	},
@@ -321,7 +386,8 @@ var learning = []Definition{
 			},
 		},
 		Filters: []Filter{
-			{Name: "exam_uuid", Description: "only the attempts at an exam"},
+			{Name: "exam_uuid", Description: "only the attempts at an exam, by its correlation uuid"},
+			{Name: LanguageKey, Description: "only the attempts at exams in a language"},
 			{Name: "user_uuid", Description: "only the attempts somebody made", Audiences: []Audience{AudienceEveryone}},
 		},
 		Table:   columns(`{{.uuid}}`, flattened("exam_title", 30), fullName, `{{.status}}`, `{{default "" .score}}`, `{{.passing_score}}`, `{{ago .started_at}}`, `{{ago .finished_at}}`),
@@ -383,7 +449,7 @@ var learning = []Definition{
 		},
 		Filters: []Filter{
 			{Name: "user_uuid", Description: "only the licenses somebody holds", Audiences: []Audience{AudienceEveryone}},
-			{Name: "exam_uuid", Description: "only the licenses an exam issued", Audiences: []Audience{AudienceEveryone}},
+			{Name: "exam_uuid", Description: "only the licenses an exam issued, by its correlation uuid", Audiences: []Audience{AudienceEveryone}},
 		},
 		Table:   columns(`{{.uuid}}`, flattened("title", 40), `{{.topic}}`, fullName, `{{ago .issued_at}}`, `{{ago .expires_at}}`, `{{.expired}}`),
 		Headers: map[string]string{"first_name": "HOLDER", "issued_at": "ISSUED", "expires_at": "EXPIRES"},
@@ -430,25 +496,27 @@ var administration = []Definition{
 		Title:       "Roles",
 		Description: "What their holders may do: statements allowing or disallowing actions on resources, a disallow outweighing every allow.",
 		Section:     SectionAdministration,
-		Key:         []string{"uuid"},
+		Key:         corrolatedKey(),
 		Everyone: Paths{
 			List:   "/api/dashboard/roles",
-			Get:    "/api/dashboard/roles/{uuid}",
+			Get:    one("/api/dashboard/roles"),
 			Create: "/api/dashboard/roles",
 			Update: "/api/dashboard/roles",
-			Delete: "/api/dashboard/roles/{uuid}",
+			Delete: one("/api/dashboard/roles"),
 		},
 		Mine: Paths{
 			List: "/api/dashboard/profile/roles",
 		},
-		Table:   columns(`{{.uuid}}`, languages("translations", "{{$value.title}}"), `{{if .is_default}}yes{{end}}`),
-		Headers: map[string]string{"translations": "TITLE", "is_default": "DEFAULT"},
+		Versions: corrolated,
+		Table:    columns(`{{.correlation_uuid}}`, `{{.language.code}}`, flattened("title", 50), `{{if .is_default}}yes{{end}}`),
+		Headers:  map[string]string{"code": "LANGUAGE", "is_default": "DEFAULT"},
+		ID:       corrolatedID,
 		App: App{
 			Audiences: []Audience{AudienceEveryone},
-			Table:     columns(languages("translations", "{{$value.title}}"), `{{if .is_default}}yes{{end}}`),
+			Table:     columns(flattened("title", 60), `{{.language.code}}`, `{{if .is_default}}yes{{end}}`),
 			New:       New{Name: "New role", Path: "/dashboard/roles/new"},
-			Links:     []Link{edit("Edit role", `/dashboard/roles/{{.uuid}}`)},
-			Protected: `{{.is_default}}`,
+			Links:     []Link{edit("Edit role", onePage("/dashboard/roles"))},
+			Protected: lastDefault,
 		},
 	},
 	{
@@ -457,34 +525,38 @@ var administration = []Definition{
 		Title:       "Subscriptions",
 		Description: "What their holders may have, in VMs, snapshots and uploads, and the roles they hold while on one.",
 		Section:     SectionAdministration,
-		Key:         []string{"uuid"},
+		Key:         corrolatedKey(),
 		Everyone: Paths{
 			List:   "/api/dashboard/subscriptions",
-			Get:    "/api/dashboard/subscriptions/{uuid}",
+			Get:    one("/api/dashboard/subscriptions"),
 			Create: "/api/dashboard/subscriptions",
 			Update: "/api/dashboard/subscriptions",
-			Delete: "/api/dashboard/subscriptions/{uuid}",
+			Delete: one("/api/dashboard/subscriptions"),
 		},
+		Versions: corrolated,
 		Table: columns(
-			`{{.uuid}}`,
-			languages("names", "{{$value}}"),
+			`{{.correlation_uuid}}`,
+			`{{.language.code}}`,
+			flattened("name", 40),
 			`{{with .quotas.vms}}{{.max}}{{else}}unlimited{{end}}`,
 			`{{with .quotas.snapshots}}{{.max}}{{else}}unlimited{{end}}`,
 			`{{with .quotas.uploads}}{{bytes .max_size}}{{else}}unlimited{{end}}`,
 			`{{if .is_default}}yes{{end}}`,
 		),
-		Headers: map[string]string{"names": "NAME", "uploads": "UPLOAD SIZE", "is_default": "DEFAULT"},
+		Headers: map[string]string{"code": "LANGUAGE", "uploads": "UPLOAD SIZE", "is_default": "DEFAULT"},
+		ID:      corrolatedID,
 		App: App{
 			Table: columns(
-				languages("names", "{{$value}}"),
+				flattened("name", 60),
+				`{{.language.code}}`,
 				`{{with .quotas.vms}}{{.max}}{{else}}unlimited{{end}}`,
 				`{{with .quotas.snapshots}}{{.max}}{{else}}unlimited{{end}}`,
 				`{{with .quotas.uploads}}{{bytes .max_size}}{{else}}unlimited{{end}}`,
 				`{{if .is_default}}yes{{end}}`,
 			),
 			New:       New{Name: "New subscription", Path: "/dashboard/subscriptions/new"},
-			Links:     []Link{edit("Edit subscription", `/dashboard/subscriptions/{{.uuid}}`)},
-			Protected: `{{.is_default}}`,
+			Links:     []Link{edit("Edit subscription", onePage("/dashboard/subscriptions"))},
+			Protected: lastDefault,
 		},
 	},
 	{
@@ -562,19 +634,19 @@ var account = []Definition{
 		Name:        "bookmark",
 		Plural:      "bookmarks",
 		Title:       "Bookmarks",
-		Description: "The articles one bookmarked, a language version each.",
+		Description: "The pages one bookmarked, each in a language.",
 		Section:     SectionAccount,
 		Key:         []string{"object_uuid", "language_code"},
 		Mine: Paths{
 			List:   "/api/dashboard/my/bookmarks",
 			Delete: "/api/dashboard/my/bookmarks",
 		},
-		Defaults: map[string]any{"object_type": "article"},
+		Defaults: map[string]any{"object_type": "page"},
 		Table:    columns(`{{.object_uuid}}`, `{{.language_code}}`, flattened("title", 50), `{{ago .created_at}}`),
-		Headers:  map[string]string{"object_uuid": "ARTICLE", "language_code": "LANGUAGE", "created_at": "CREATED"},
+		Headers:  map[string]string{"object_uuid": "PAGE", "language_code": "LANGUAGE", "created_at": "CREATED"},
 		App: App{
 			Table: columns(flattened("title", 60), `{{.language_code}}`, `{{ago .created_at}}`),
-			Links: []Link{public("View bookmark", LinkView, articlePage("object_uuid", "language_code"))},
+			Links: []Link{public("View bookmark", LinkView, `{{if .path}}`+inLanguage(`{{.language_code}}`, ".path")+`{{end}}`)},
 		},
 	},
 	{

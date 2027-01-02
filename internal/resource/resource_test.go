@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,41 +23,42 @@ var placeholder = regexp.MustCompile(`\{([a-z_]+)\}`)
 // listed are items as each listing answers them, by resource and audience,
 // in the shapes of the API's responses: what a table is written over.
 var listed = map[string]map[Audience]string{
-	"article": {
+	"page": {
 		AudienceEveryone: `[{"correlation_uuid":"c1","corrolated_items":[
-			{"cover":"","video":"","title":"Hello\nworld","published_at":"2026-11-20T10:00:00Z","author":{"uuid":"u1","name":"Sarah","avatar":"","username":"sarah"},"language":{"code":"en","name":"English"}},
-			{"cover":"","video":"","title":"سلام","published_at":"0001-01-01T00:00:00Z","author":{"uuid":"u1","name":"Sarah","avatar":"","username":"sarah"},"language":{"code":"fa","name":"Persian"}}]}]`,
+			{"pattern":"/blog/hello","title":"Hello\nworld","cover":"","categories":["article"],"tags":[],"revision":3,"view_count":10,"published_at":"2026-11-20T10:00:00Z","created_at":"2026-11-20T10:00:00Z","author":{"uuid":"u1","name":"Sarah","avatar":"","username":"sarah"},"language":{"code":"en","name":"English"}},
+			{"pattern":"/blog/hello","title":"سلام","cover":"","categories":[],"tags":[],"revision":1,"view_count":0,"published_at":"","created_at":"2026-11-20T10:00:00Z","author":{"uuid":"u1","name":"Sarah","avatar":"","username":"sarah"},"language":{"code":"fa","name":"Persian"}}]}]`,
 		AudienceMine: `[{"correlation_uuid":"c2","corrolated_items":[
-			{"cover":"","video":"","title":"Mine","published_at":"2026-11-20T10:00:00Z","author":{"uuid":"u1","name":"Sarah","avatar":"","username":"sarah"},"language":{"code":"en","name":"English"}}]}]`,
+			{"pattern":"/","title":"Mine","cover":"","categories":[],"tags":[],"revision":1,"view_count":0,"published_at":"2026-11-20T10:00:00Z","created_at":"2026-11-20T10:00:00Z","author":{"uuid":"u1","name":"Sarah","avatar":"","username":"sarah"},"language":{"code":"en","name":"English"}}]}]`,
 	},
 	"comment": {
-		AudienceEveryone: `[{"uuid":"m1","body":"first\nline","author":{"uuid":"u1","name":"Sarah","avatar":"","username":"sarah"},"object_type":"article","object_uuid":"c1","language_code":"en","approved_at":"0001-01-01T00:00:00Z","created_at":"2026-11-20T10:00:00Z"},
-			{"uuid":"m2","body":"reply","author":{"uuid":"","name":"","avatar":"","username":""},"parent_uuid":"m1","object_type":"article","object_uuid":"c1","language_code":"en","approved_at":"2026-11-21T10:00:00Z","created_at":"2026-11-20T10:00:00Z"}]`,
-		AudienceMine: `[{"uuid":"m1","body":"mine","object_type":"article","object_uuid":"c1","language_code":"en","approved_at":"0001-01-01T00:00:00Z","created_at":"2026-11-20T10:00:00Z"}]`,
+		AudienceEveryone: `[{"uuid":"m1","body":"first\nline","author":{"uuid":"u1","name":"Sarah","avatar":"","username":"sarah"},"object_type":"page","object_uuid":"c1","language_code":"en","approved_at":"0001-01-01T00:00:00Z","created_at":"2026-11-20T10:00:00Z"},
+			{"uuid":"m2","body":"reply","author":{"uuid":"","name":"","avatar":"","username":""},"parent_uuid":"m1","object_type":"page","object_uuid":"c1","language_code":"en","approved_at":"2026-11-21T10:00:00Z","created_at":"2026-11-20T10:00:00Z"}]`,
+		AudienceMine: `[{"uuid":"m1","body":"mine","object_type":"page","object_uuid":"c1","language_code":"en","approved_at":"0001-01-01T00:00:00Z","created_at":"2026-11-20T10:00:00Z"}]`,
 	},
 	"file": {
 		AudienceEveryone: `[{"uuid":"f1","name":"cat.png","size":2048,"owner_uuid":"u1","mimetype":"image/png"}]`,
 		AudienceMine:     `[{"uuid":"f2","name":"notes.txt","size":10,"owner_uuid":"u1","mimetype":"text/plain; charset=utf-8"}]`,
 	},
 	"element": {
-		AudienceEveryone: `[{"uuid":"e1","body_type":"cards","venues":["/en/**","/fa/**"],"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-21T10:00:00Z"},
-			{"uuid":"e2","body_type":"item","venues":null,"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-21T10:00:00Z"}]`,
+		AudienceEveryone: `[{"correlation_uuid":"e1","corrolated_items":[
+			{"name":"Latest posts","body_type":"cards","created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-21T10:00:00Z","language":{"code":"en","name":"English"}},
+			{"name":"نوشته","body_type":"cards","created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-21T10:00:00Z","language":{"code":"fa","name":"Persian"}}]}]`,
 	},
 	"contact": {
 		AudienceEveryone: `[{"uuid":"k1","subject":"Hello","body":"Hi","email":"a@example.com","phone":"0912","read_at":"0001-01-01T00:00:00Z","created_at":"2026-11-20T10:00:00Z"},
 			{"uuid":"k2","subject":"Bye","body":"Bye","read_at":"2026-11-21T10:00:00Z","created_at":"2026-11-20T10:00:00Z"}]`,
 	},
 	"question": {
-		AudienceEveryone: `[{"uuid":"q1","language_code":"en","kind":"code","prompt":"Print\nhello","difficulty":"easy","time_limit_seconds":60,"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z"}]`,
-		AudienceMine:     `[{"uuid":"q2","language_code":"fa","kind":"text","prompt":"Why?","time_limit_seconds":0,"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z"}]`,
+		AudienceEveryone: `[{"correlation_uuid":"q1","corrolated_items":[{"kind":"code","prompt":"Print\nhello","difficulty":"easy","time_limit_seconds":60,"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z","language":{"code":"en","name":"English"}}]}]`,
+		AudienceMine:     `[{"correlation_uuid":"q2","corrolated_items":[{"kind":"text","prompt":"Why?","time_limit_seconds":0,"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z","language":{"code":"fa","name":"Persian"}}]}]`,
 	},
 	"exam": {
-		AudienceEveryone: `[{"uuid":"x1","language_code":"en","title":"Go","stages":2,"passing_score":70,"max_attempts":3,"license_template_uuid":"t1","attempts":{"total":5,"in_progress":1,"passed":2,"failed":2},"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z"}]`,
-		AudienceMine:     `[{"uuid":"x2","language_code":"en","title":"Mine","stages":1,"passing_score":50,"max_attempts":0,"attempts":{"total":0,"in_progress":0,"passed":0,"failed":0},"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z"}]`,
+		AudienceEveryone: `[{"correlation_uuid":"x1","corrolated_items":[{"title":"Go","stages":2,"passing_score":70,"max_attempts":3,"license_template_uuid":"t1","attempts":{"total":5,"in_progress":1,"passed":2,"failed":2},"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z","language":{"code":"en","name":"English"}}]}]`,
+		AudienceMine:     `[{"correlation_uuid":"x2","corrolated_items":[{"title":"Mine","stages":1,"passing_score":50,"max_attempts":0,"attempts":{"total":0,"in_progress":0,"passed":0,"failed":0},"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z","language":{"code":"en","name":"English"}}]}]`,
 	},
 	"attendable-exam": {
-		AudienceMine: `[{"uuid":"x1","language_code":"en","title":"Go","description":"","time_limit_seconds":600,"stages":1,"questions":10,"passing_score":70,"issues_license":true,"allows_ai_attempts":false,"attempts_left":null},
-			{"uuid":"x2","language_code":"en","title":"Rust","description":"","time_limit_seconds":0,"stages":1,"questions":5,"passing_score":70,"issues_license":false,"allows_ai_attempts":true,"attempts_left":0,"in_progress_uuid":"a1"}]`,
+		AudienceMine: `[{"correlation_uuid":"x1","language_code":"en","title":"Go","description":"","time_limit_seconds":600,"stages":1,"questions":10,"passing_score":70,"issues_license":true,"allows_ai_attempts":false,"attempts_left":null},
+			{"correlation_uuid":"x2","language_code":"en","title":"Rust","description":"","time_limit_seconds":0,"stages":1,"questions":5,"passing_score":70,"issues_license":false,"allows_ai_attempts":true,"attempts_left":0,"in_progress_uuid":"a1"}]`,
 	},
 	"exam-attempt": {
 		AudienceEveryone: `[{"uuid":"a1","exam_uuid":"x1","exam_title":"Go","user_uuid":"u1","first_name":"Sarah","last_name":"Hosseini","status":"passed","score":80,"passing_score":70,"license_uuid":"l1","started_at":"2026-11-20T10:00:00Z","finished_at":"2026-11-20T11:00:00Z"}]`,
@@ -74,26 +76,28 @@ var listed = map[string]map[Audience]string{
 		AudienceEveryone: `[{"uuid":"u1","name":"Sarah","avatar":"a.png","email":"s@example.com","username":"sarah"},{"uuid":"u2","email":"x@example.com","username":"x"}]`,
 	},
 	"role": {
-		AudienceEveryone: `[{"uuid":"r1","translations":{"en":{"title":"Admin","description":"all"},"fa":{"title":"مدیر"}},"is_default":true},{"uuid":"r2","translations":{"en":{"title":"Writer"}},"is_default":false}]`,
-		AudienceMine:     `[{"uuid":"r1","translations":{"en":{"title":"Admin"}},"statements":[{"effect":"allow","action":"*","resources":["*"]}]}]`,
+		AudienceEveryone: `[{"correlation_uuid":"r1","is_default":true,"corrolated_items":[{"title":"Admin","description":"all","language":{"code":"en","name":"English"}},{"title":"مدیر","description":"","language":{"code":"fa","name":"Persian"}}]},
+			{"correlation_uuid":"r2","is_default":false,"corrolated_items":[{"title":"Writer","description":"","language":{"code":"en","name":"English"}}]}]`,
+		AudienceMine: `[{"correlation_uuid":"r1","corrolated_items":[{"title":"Admin","description":"","language":{"code":"en","name":"English"}}],"statements":[{"effect":"allow","action":"*","resources":["*"]}]}]`,
 	},
 	"subscription": {
-		AudienceEveryone: `[{"uuid":"s1","names":{"en":"Free","fa":"رایگان"},"quotas":{"vms":{"max":2,"cpus":2,"memory":1073741824,"disk":10737418240,"enforcement":{"mode":"soft"}},"snapshots":null,"uploads":{"max_size":104857600,"enforcement":{"mode":"hard","action":"delete","grace_seconds":3600}}},"roles":[],"is_default":true,"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z"},
-			{"uuid":"s2","names":{"en":"Pro"},"quotas":{"vms":null,"snapshots":{"max":5,"enforcement":{"mode":"soft"}},"uploads":null},"roles":["r1"],"is_default":false,"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z"}]`,
+		AudienceEveryone: `[{"correlation_uuid":"s1","is_default":true,"corrolated_items":[{"name":"Free","quotas":{"vms":{"max":2,"cpus":2,"memory":1073741824,"disk":10737418240,"enforcement":{"mode":"soft"}},"snapshots":null,"uploads":{"max_size":104857600,"enforcement":{"mode":"hard","action":"delete","grace_seconds":3600}}},"roles":[],"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z","language":{"code":"en","name":"English"}}]},
+			{"correlation_uuid":"s2","is_default":false,"corrolated_items":[{"name":"ویژه","quotas":{"vms":null,"snapshots":{"max":5,"enforcement":{"mode":"soft"}},"uploads":null},"roles":["r1"],"created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z","language":{"code":"fa","name":"Persian"}}]}]`,
 	},
 	"language": {
 		AudienceEveryone: `[{"code":"en","name":"English","is_default":true},{"code":"fa","name":"Persian","is_default":false}]`,
 	},
 	"permission": {
-		AudienceEveryone: `[{"name":"list of articles","value":"articles.index"}]`,
+		AudienceEveryone: `[{"name":"list of pages","value":"pages.index"}]`,
 	},
 	"audit-log": {
-		AudienceEveryone: `[{"uuid":"g1","action":"articles.index","kind":"read","entity":{"type":"article"},"payload":{"page":"1"},"status":200,"user":{"uuid":"u1","username":"sarah"},"ip":"10.0.0.1","occurred_at":"2026-11-20T10:00:00Z"},
+		AudienceEveryone: `[{"uuid":"g1","action":"pages.index","kind":"read","entity":{"type":"page"},"payload":{"page":"1"},"status":200,"user":{"uuid":"u1","username":"sarah"},"ip":"10.0.0.1","occurred_at":"2026-11-20T10:00:00Z"},
 			{"uuid":"g2","action":"auth.login","kind":"create","entity":{"type":"session"},"status":401,"occurred_at":"2026-11-20T10:00:00Z"}]`,
-		AudienceMine: `[{"uuid":"g3","action":"articles.delete","kind":"delete","entity":{"type":"article","id":"c1/en"},"status":204,"session_uuid":"s1","occurred_at":"2026-11-20T10:00:00Z"}]`,
+		AudienceMine: `[{"uuid":"g3","action":"pages.delete","kind":"delete","entity":{"type":"page","id":"c1/en"},"status":204,"session_uuid":"s1","occurred_at":"2026-11-20T10:00:00Z"}]`,
 	},
 	"bookmark": {
-		AudienceMine: `[{"title":"Hello","object_uuid":"c1","object_type":"article","language_code":"en","created_at":"2026-11-20T10:00:00Z"}]`,
+		AudienceMine: `[{"title":"Hello","object_uuid":"c1","object_type":"page","language_code":"en","path":"/blog/hello","created_at":"2026-11-20T10:00:00Z"},
+			{"title":"Gone","object_uuid":"c2","object_type":"page","language_code":"en","path":"","created_at":"2026-11-20T10:00:00Z"}]`,
 	},
 	"session": {
 		AudienceMine: `[{"uuid":"s1","current":true,"device":{"browser":"Firefox","os":"Linux"},"ip":"10.0.0.1","created_at":"2026-11-20T10:00:00Z","last_activity":{"at":"2026-11-21T10:00:00Z","ip":"10.0.0.1"},"expires_at":"2026-12-20T10:00:00Z"},
@@ -116,15 +120,16 @@ func decode(t *testing.T, content string) []any {
 func TestPathsRoute(t *testing.T) {
 	t.Parallel()
 
-	paths := Paths{List: "/l", Get: "/g", Create: "/c", Update: "/u", Delete: "/d"}
+	paths := Paths{List: "/l", Get: "/g", Create: "/c", Update: "/u", Delete: "/d", Revisions: "/r"}
 
 	for op, want := range map[Operation]string{
-		OperationList:   "/l",
-		OperationGet:    "/g",
-		OperationCreate: "/c",
-		OperationUpdate: "/u",
-		OperationDelete: "/d",
-		"unknown":       "",
+		OperationList:      "/l",
+		OperationGet:       "/g",
+		OperationCreate:    "/c",
+		OperationUpdate:    "/u",
+		OperationDelete:    "/d",
+		OperationRevisions: "/r",
+		"unknown":          "",
 	} {
 		t.Run(string(op), func(t *testing.T) {
 			t.Parallel()
@@ -158,13 +163,13 @@ func TestDefinitionPath(t *testing.T) {
 	t.Run("every key field is replaced", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, "/articles/c1/en", d.Path("/articles/{correlation_uuid}/{language_code}", []string{"c1", "en"}))
+		assert.Equal(t, "/pages/c1/en", d.Path("/pages/{correlation_uuid}/{language_code}", []string{"c1", "en"}))
 	})
 
 	t.Run("a field the key does not give is left", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, "/articles/c1/{language_code}", d.Path("/articles/{correlation_uuid}/{language_code}", []string{"c1"}))
+		assert.Equal(t, "/pages/c1/{language_code}", d.Path("/pages/{correlation_uuid}/{language_code}", []string{"c1"}))
 	})
 }
 
@@ -189,6 +194,30 @@ func TestDefinitionBodyKey(t *testing.T) {
 		t.Parallel()
 
 		assert.Equal(t, map[string]any{"object_uuid": "c1"}, d.BodyKey("/bookmarks", []string{"c1"}))
+	})
+}
+
+func TestDefinitionLanguage(t *testing.T) {
+	t.Parallel()
+
+	d := Definition{Key: []string{"correlation_uuid", "language_code"}}
+
+	t.Run("the key's, when the path does not name it", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "fa", d.Language("/exams/{correlation_uuid}", []string{"x1", "fa"}))
+	})
+
+	t.Run("none when the path names it", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Empty(t, d.Language("/exams/{correlation_uuid}/{language_code}", []string{"x1", "fa"}))
+	})
+
+	t.Run("none when the key has none", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Empty(t, Definition{Key: []string{"uuid"}}.Language("/comments", []string{"m1"}))
 	})
 }
 
@@ -415,7 +444,7 @@ func TestDefinitionKeyUsage(t *testing.T) {
 func TestDefinitionParseKey(t *testing.T) {
 	t.Parallel()
 
-	d := Definition{Name: "article", Key: []string{"correlation_uuid", "language_code"}}
+	d := Definition{Name: "page", Key: []string{"correlation_uuid", "language_code"}}
 
 	t.Run("its fields joined by slashes", func(t *testing.T) {
 		t.Parallel()
@@ -457,7 +486,7 @@ func TestDefinitionIDTemplate(t *testing.T) {
 func TestDefinitionKeyOf(t *testing.T) {
 	t.Parallel()
 
-	d := Definition{Name: "article", Plural: "articles", Key: []string{"correlation_uuid", "language_code"}, ID: "{{.correlation_uuid}}/{{.language.code}}"}
+	d := Definition{Name: "page", Plural: "pages", Key: []string{"correlation_uuid", "language_code"}, ID: "{{.correlation_uuid}}/{{.language.code}}"}
 
 	t.Run("as its id says", func(t *testing.T) {
 		t.Parallel()
@@ -481,7 +510,7 @@ func TestDefinitionKeyOf(t *testing.T) {
 
 		_, err := d.KeyOf(map[string]any{"correlation_uuid": "c1"})
 
-		assert.ErrorContains(t, err, "identifying the article")
+		assert.ErrorContains(t, err, "identifying the page")
 	})
 
 	t.Run("an id that is no template", func(t *testing.T) {
@@ -512,18 +541,27 @@ func TestDefinitionRows(t *testing.T) {
 			map[string]any{"correlation_uuid": "c1", "versions": []any{
 				map[string]any{"title": "en", "correlation_uuid": "ignored"},
 				map[string]any{"title": "fa"},
-				"not a version",
 			}},
 			map[string]any{"correlation_uuid": "c2"},
+			map[string]any{"correlation_uuid": "c3", "versions": []any{"not a version"}},
 			"not an item",
 		}
 
 		assert.Equal(t, []any{
-			map[string]any{"correlation_uuid": "c1", "title": "en"},
-			map[string]any{"correlation_uuid": "c1", "title": "fa"},
+			map[string]any{"correlation_uuid": "c1", "title": "en", "versions": 2},
+			map[string]any{"correlation_uuid": "c1", "title": "fa", "versions": 2},
 			"not an item",
 		}, d.Rows(items))
 	})
+}
+
+func TestDefinitionSpamRows(t *testing.T) {
+	t.Parallel()
+
+	items := []any{map[string]any{"uuid": "a"}, "not an item"}
+
+	assert.Equal(t, []any{map[string]any{"uuid": "a", "spam": true}, "not an item"}, Definition{}.SpamRows(items))
+	assert.Equal(t, []any{map[string]any{"uuid": "a"}, "not an item"}, items, "what the API answered is left as it was")
 }
 
 func TestAll(t *testing.T) {
@@ -580,7 +618,7 @@ func TestAll(t *testing.T) {
 			for _, audience := range d.Audiences() {
 				paths := d.PathsOf(audience)
 
-				for _, path := range []string{paths.List, paths.Get, paths.Create, paths.Update, paths.Delete} {
+				for _, path := range []string{paths.List, paths.Get, paths.Create, paths.Update, paths.Delete, paths.Revisions} {
 					assert.True(t, len(path) == 0 || strings.HasPrefix(path, "/api/"), path)
 
 					for _, field := range placeholder.FindAllStringSubmatch(path, -1) {
@@ -588,8 +626,12 @@ func TestAll(t *testing.T) {
 					}
 				}
 
-				if len(paths.Get) > 0 {
-					assert.Empty(t, d.BodyKey(paths.Get, d.Key), "%s is read with every key field in its path", paths.Get)
+				for _, path := range []string{paths.Get, paths.Revisions} {
+					if len(path) > 0 {
+						unnamed := d.BodyKey(path, d.Key)
+						delete(unnamed, LanguageKey)
+						assert.Empty(t, unnamed, "%s is read with every key field but its language in its path", path)
+					}
 				}
 
 				for _, path := range []string{paths.List, paths.Create} {
@@ -613,6 +655,10 @@ func TestAll(t *testing.T) {
 
 				twins := slices.IndexFunc(d.Actions, func(a Action) bool { return a.Name == action.Name && a.Mine == action.Mine })
 				assert.Equal(t, action, d.Actions[twins], "an action is named once for each audience")
+			}
+
+			if len(d.Spam) > 0 {
+				assert.True(t, strings.HasPrefix(d.Spam, d.Everyone.List+"/"), "%s is of everybody's", d.Spam)
 			}
 
 			for _, filter := range d.Filters {
@@ -698,7 +744,14 @@ func shownInApp(t *testing.T, d Definition) {
 		if link.Site == SiteApp {
 			target, found := Lookup(link.Resource)
 			require.True(t, found, link.Resource)
-			assert.True(t, slices.ContainsFunc(target.FiltersOf(AudienceEveryone), func(f Filter) bool { return f.Name == link.Filter }), "%s takes %s", target.Plural, link.Filter)
+
+			narrowed, err := url.ParseQuery(link.Path)
+			require.NoError(t, err)
+			assert.NotEmpty(t, narrowed)
+
+			for name := range narrowed {
+				assert.True(t, slices.ContainsFunc(target.FiltersOf(AudienceEveryone), func(f Filter) bool { return f.Name == name }), "%s takes %s", target.Plural, name)
+			}
 		}
 
 		var err error

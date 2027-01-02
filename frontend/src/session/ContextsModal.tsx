@@ -116,7 +116,7 @@ export function ContextsModal({opened, onClose}: {opened: boolean; onClose: () =
             </Group>
             <TextInput
               label="Website"
-              description="The app opens its pages: an article, an edit page of the web dashboard. With none, it links to nothing."
+              description="The app opens its pages: a public one, an edit page of the web dashboard. With none, it links to nothing."
               placeholder="https://example.com"
               value={created.web}
               onChange={(e) => setCreated({...created, web: e.currentTarget.value})}

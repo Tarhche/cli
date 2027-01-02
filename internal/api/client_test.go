@@ -116,14 +116,34 @@ func TestClientWithTimeout(t *testing.T) {
 	assert.Zero(t, c.WithTimeout(0).http.Timeout)
 }
 
+func TestClientInLanguage(t *testing.T) {
+	t.Parallel()
+
+	var asked []string
+
+	server := serve(t, func(rw http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Header.Get("X-Language-Code"))
+		rw.WriteHeader(http.StatusNoContent)
+	})
+
+	c, err := New(server.URL, WithLanguage("en"))
+	require.NoError(t, err)
+
+	require.NoError(t, c.InLanguage("fa").Get(context.Background(), "/api/exams/c-1", nil, nil))
+	require.NoError(t, c.Get(context.Background(), "/api/exams/c-1", nil, nil))
+
+	assert.Equal(t, []string{"fa", "en"}, asked, "the client it was copied from is left as it was")
+	assert.Same(t, c, c.InLanguage(""))
+}
+
 func TestClientURL(t *testing.T) {
 	t.Parallel()
 
 	c, err := New("https://backend.example/prefix")
 	require.NoError(t, err)
 
-	assert.Equal(t, "https://backend.example/prefix/api/articles", c.URL("/api/articles", nil))
-	assert.Equal(t, "https://backend.example/prefix/api/articles?page=2", c.URL("api/articles", url.Values{"page": {"2"}}))
+	assert.Equal(t, "https://backend.example/prefix/api/pages", c.URL("/api/pages", nil))
+	assert.Equal(t, "https://backend.example/prefix/api/pages?page=2", c.URL("api/pages", url.Values{"page": {"2"}}))
 }
 
 func TestClientDo(t *testing.T) {

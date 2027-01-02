@@ -213,7 +213,7 @@ func (c *runContainerCommand) follow(ctx context.Context, client *workload.Clien
 		every: c.every,
 	}
 
-	if err := follower.run(ctx, workload.LogsQuery{}, false, true); err != nil {
+	if err := follower.run(ctx, workload.LogsQuery{}, everyLine, true); err != nil {
 		return err
 	}
 

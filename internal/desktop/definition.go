@@ -10,24 +10,26 @@ import (
 	"github.com/Tarhche/cli/internal/resource"
 )
 
-// operation is one of the five things a resource may be asked.
+// operation is one of the things a resource may be asked.
 type operation = resource.Operation
 
 const (
-	operationList   = resource.OperationList
-	operationGet    = resource.OperationGet
-	operationCreate = resource.OperationCreate
-	operationUpdate = resource.OperationUpdate
-	operationDelete = resource.OperationDelete
+	operationList      = resource.OperationList
+	operationGet       = resource.OperationGet
+	operationCreate    = resource.OperationCreate
+	operationUpdate    = resource.OperationUpdate
+	operationDelete    = resource.OperationDelete
+	operationRevisions = resource.OperationRevisions
 )
 
 // methods are what each operation is asked with.
 var methods = map[operation]string{
-	operationList:   http.MethodGet,
-	operationGet:    http.MethodGet,
-	operationCreate: http.MethodPost,
-	operationUpdate: http.MethodPut,
-	operationDelete: http.MethodDelete,
+	operationList:      http.MethodGet,
+	operationGet:       http.MethodGet,
+	operationCreate:    http.MethodPost,
+	operationUpdate:    http.MethodPut,
+	operationDelete:    http.MethodDelete,
+	operationRevisions: http.MethodGet,
 }
 
 // methodOf is what an action is asked with: its method, POST when it names
@@ -61,6 +63,12 @@ func audiencesOf(d resource.Definition, granted access.Granted) []string {
 	}
 
 	return audiences
+}
+
+// listsSpam reports whether a session granted what granted says may list
+// what was taken for spam of a resource.
+func listsSpam(d resource.Definition, granted access.Granted) bool {
+	return len(d.Spam) > 0 && granted.Allows(methods[operationList], d.Spam)
 }
 
 // keyed reports whether an action is asked of one thing of its resource,

@@ -109,20 +109,28 @@ func TestReadObject(t *testing.T) {
 func TestWithDefaults(t *testing.T) {
 	t.Parallel()
 
-	body := withDefaults(map[string]any{"object_type": "video", "body": "Hi"}, map[string]any{"object_type": "article", "approved": false})
+	body := withDefaults(map[string]any{"object_type": "video", "body": "Hi"}, map[string]any{"object_type": "page", "approved": false})
 
 	assert.Equal(t, map[string]any{"object_type": "video", "body": "Hi", "approved": false}, body)
+}
+
+func TestWithoutUnset(t *testing.T) {
+	t.Parallel()
+
+	body := withoutUnset(map[string]any{"published_at": "", "expires_at": "2026-11-20T10:00:00Z", "excerpt": ""}, []string{"published_at", "expires_at", "read_at"})
+
+	assert.Equal(t, map[string]any{"expires_at": "2026-11-20T10:00:00Z", "excerpt": ""}, body)
 }
 
 func TestIdentify(t *testing.T) {
 	t.Parallel()
 
-	article := lookup("article")
+	page := lookup("page")
 
 	t.Run("the key answered", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, "c1/en", identify(article, json.RawMessage(`{"correlation_uuid":"c1","language_code":"en"}`)))
+		assert.Equal(t, "c1/en", identify(page, json.RawMessage(`{"correlation_uuid":"c1","language_code":"en"}`)))
 	})
 
 	for name, answer := range map[string]string{
@@ -135,7 +143,7 @@ func TestIdentify(t *testing.T) {
 		t.Run("none of "+name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Empty(t, identify(article, json.RawMessage(answer)))
+			assert.Empty(t, identify(page, json.RawMessage(answer)))
 		})
 	}
 }
@@ -155,7 +163,7 @@ func TestFailed(t *testing.T) {
 		t.Parallel()
 
 		cause := errors.New("broken")
-		err := failed(lookup("article"), []string{"c1", "en"}, cause)
+		err := failed(lookup("page"), []string{"c1", "en"}, cause)
 
 		assert.EqualError(t, err, "c1/en: broken")
 		assert.ErrorIs(t, err, cause)

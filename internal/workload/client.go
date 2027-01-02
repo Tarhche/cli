@@ -42,7 +42,9 @@ type Client struct {
 }
 
 // NewClient is a client of the workloads of audience, asking through
-// client. What is created is always one's own, whatever the audience.
+// client. What is created is one's own, whatever the audience, but for what
+// is made of somebody else's: a snapshot of their VM, or a VM from their
+// snapshot, which is theirs.
 func NewClient(client *api.Client, audience Audience) *Client {
 	return &Client{api: client, audience: audience}
 }

@@ -82,12 +82,12 @@ func TestCreateSnapshotCommand(t *testing.T) {
 
 		fake := workloadtest.New().
 			On(http.MethodGet, mine+"/vms", http.StatusOK, workloadtest.Page(box)).
-			On(http.MethodPost, everyone+"/vms/"+vmBox+"/snapshots", http.StatusCreated, before)
+			On(http.MethodPost, mine+"/vms/"+vmBox+"/snapshots", http.StatusCreated, before)
 		h := harnessOf(t, fake)
 
 		assert.Equal(t, console.ExitSuccess, h.Run(newCreateSnapshotCommand(h.Cli), "--name", "before", "box"))
 		assert.Equal(t, snapshotBefore+"\n", h.Out.String())
-		assert.Equal(t, map[string]any{"name": "before"}, sentJSON(t, fake, http.MethodPost, everyone+"/vms/"+vmBox+"/snapshots"))
+		assert.Equal(t, map[string]any{"name": "before"}, sentJSON(t, fake, http.MethodPost, mine+"/vms/"+vmBox+"/snapshots"))
 	})
 
 	t.Run("a snapshot given no name is named after its vm and when it was taken", func(t *testing.T) {
@@ -95,14 +95,26 @@ func TestCreateSnapshotCommand(t *testing.T) {
 
 		fake := workloadtest.New().
 			On(http.MethodGet, mine+"/vms/"+vmBox, http.StatusOK, box).
-			On(http.MethodPost, everyone+"/vms/"+vmBox+"/snapshots", http.StatusCreated, before)
+			On(http.MethodPost, mine+"/vms/"+vmBox+"/snapshots", http.StatusCreated, before)
 		h := harnessOf(t, fake)
 
 		cmd := newCreateSnapshotCommand(h.Cli)
 		cmd.now = func() time.Time { return time.Date(2026, 11, 22, 10, 30, 5, 0, time.FixedZone("Tehran", 12600)) }
 
 		assert.Equal(t, console.ExitSuccess, h.Run(cmd, vmBox))
-		assert.Equal(t, map[string]any{"name": "box-20261122-070005"}, sentJSON(t, fake, http.MethodPost, everyone+"/vms/"+vmBox+"/snapshots"))
+		assert.Equal(t, map[string]any{"name": "box-20261122-070005"}, sentJSON(t, fake, http.MethodPost, mine+"/vms/"+vmBox+"/snapshots"))
+	})
+
+	t.Run("a snapshot of anybody's vm", func(t *testing.T) {
+		t.Parallel()
+
+		fake := workloadtest.New().
+			On(http.MethodGet, everyone+"/vms", http.StatusOK, workloadtest.Page(box)).
+			On(http.MethodPost, everyone+"/vms/"+vmBox+"/snapshots", http.StatusCreated, before)
+		h := harnessOf(t, fake)
+
+		assert.Equal(t, console.ExitSuccess, h.Run(newCreateSnapshotCommand(h.Cli), "-A", "--name", "before", "box"))
+		assert.Equal(t, snapshotBefore+"\n", h.Out.String())
 	})
 
 	t.Run("a vm that is not there, or a snapshot refused, is an error", func(t *testing.T) {
@@ -110,7 +122,7 @@ func TestCreateSnapshotCommand(t *testing.T) {
 
 		fake := workloadtest.New().
 			On(http.MethodGet, mine+"/vms", http.StatusOK, workloadtest.Page(box)).
-			On(http.MethodPost, everyone+"/vms/"+vmBox+"/snapshots", http.StatusBadRequest, workloadtest.Refused(map[string]string{"snapshots": "over your quota"}))
+			On(http.MethodPost, mine+"/vms/"+vmBox+"/snapshots", http.StatusBadRequest, workloadtest.Refused(map[string]string{"snapshots": "over your quota"}))
 		h := harnessOf(t, fake)
 
 		assert.Equal(t, console.ExitFailure, h.Run(newCreateSnapshotCommand(h.Cli), "web"))

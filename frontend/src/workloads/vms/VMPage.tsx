@@ -139,7 +139,7 @@ export function VMPage({uuid}: {uuid: string}) {
           <VMOverview vm={shown} />
         </Tabs.Panel>
         <Tabs.Panel value="logs" pt="md">
-          {offered.logs && visited.has("logs") && <LogsPanel id={`vm:${uuid}`} read={(query) => Workloads.VMLogs(uuid, query) as Promise<Logs>} active={current === "logs"} />}
+          {offered.logs && visited.has("logs") && <LogsPanel read={(query) => Workloads.VMLogs(uuid, query) as Promise<Logs>} active={current === "logs"} />}
         </Tabs.Panel>
         <Tabs.Panel value="terminal" pt="md">
           {offered.terminal && visited.has("terminal") && <TerminalPanel target={target} />}

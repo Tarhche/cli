@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {defaultVMForm, isPort, KIND_DEFAULTS, switchKind, vmFieldOf, vmRequestOf} from "./vmForm";
+import {defaultVMForm, isPort, KIND_DEFAULTS, snapshotVMRequestOf, switchKind, vmFieldOf, vmRequestOf} from "./vmForm";
 
 describe("the VM form", () => {
   it("starts as the least a machine is given", () => {
@@ -40,15 +40,21 @@ describe("the VM form", () => {
       network: {ingress: "allow", egress: "deny"},
       persistent_disk: false,
       lifetime_seconds: 3600,
-      snapshot_uuid: "",
     });
   });
 
-  it("asks a Docker VM for no image, and a VM from a snapshot for it", () => {
-    const request = vmRequestOf({...switchKind(defaultVMForm(), "docker"), snapshot: "s-1"});
+  it("asks a Docker VM for no image, and a VM from a snapshot for neither its kind nor its image", () => {
+    const form = {...switchKind(defaultVMForm(), "docker"), name: " again "};
 
-    expect(request.image).toBe("");
-    expect(request.snapshot_uuid).toBe("s-1");
+    expect(vmRequestOf(form)).toMatchObject({kind: "docker", image: ""});
+    expect(snapshotVMRequestOf(form)).toEqual({
+      name: "again",
+      resources: {cpus: 1, memory: 512 * 1024 * 1024, disk: 4 * 1024 ** 3},
+      ports: [80, 443, 8080],
+      network: {ingress: "allow", egress: "allow"},
+      persistent_disk: true,
+      lifetime_seconds: 0,
+    });
   });
 
   it("takes only ports for ports", () => {

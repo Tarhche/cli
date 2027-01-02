@@ -23,10 +23,10 @@ func TestClaimsOf(t *testing.T) {
 	t.Run("a token says what its roles allow", func(t *testing.T) {
 		t.Parallel()
 
-		allowed := token(map[string]any{"sub": "user-1", "permissions": []string{"articles.index", "self.workload.vms.index"}})
+		allowed := token(map[string]any{"sub": "user-1", "permissions": []string{"pages.index", "self.workload.vms.index"}})
 
-		assert.Equal(t, []string{"articles.index", "self.workload.vms.index"}, claimsOf(allowed).Permissions)
-		assert.Equal(t, []string{"articles.index", "self.workload.vms.index"}, PermissionsOf(allowed))
+		assert.Equal(t, []string{"pages.index", "self.workload.vms.index"}, claimsOf(allowed).Permissions)
+		assert.Equal(t, []string{"pages.index", "self.workload.vms.index"}, PermissionsOf(allowed))
 		assert.Empty(t, PermissionsOf("not a token"))
 	})
 

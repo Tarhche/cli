@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/danceable/console"
@@ -24,6 +26,7 @@ type inspectCommand struct {
 
 	flags    *console.FlagSet
 	allUsers bool
+	revision uint
 	format   string
 }
 
@@ -54,6 +57,10 @@ func (c *inspectCommand) Configure(flags *console.FlagSet) {
 		console.Var(flags, &c.allUsers, console.Long("all-users"), "reads them among everybody's "+plural(c.resource)+" rather than one's own.", console.Short("A"), console.Default(false))
 	}
 
+	if c.resource.Serves(resource.OperationRevisions) {
+		console.Var(flags, &c.revision, console.Long("revision"), "reads them as they were at the revision of that number, rather than as they are.", console.Default(0))
+	}
+
 	console.Var(flags, &c.format, console.Long("format"), `writes each as JSON on a line ("json") or through a Go template, rather than as an indented array.`, console.Short("f"), console.Default(""))
 }
 
@@ -78,6 +85,11 @@ func (c *inspectCommand) run(ctx context.Context) error {
 
 	path, _, _ := c.resource.Route(resource.OperationGet, c.allUsers)
 
+	query := url.Values{}
+	if c.revision > 0 {
+		query.Set("revision", strconv.FormatUint(uint64(c.revision), 10))
+	}
+
 	var (
 		found []json.RawMessage
 		errs  []error
@@ -85,7 +97,7 @@ func (c *inspectCommand) run(ctx context.Context) error {
 
 	for _, key := range keys {
 		var answer json.RawMessage
-		if err := client.Get(ctx, c.resource.Path(path, key), nil, &answer); err != nil {
+		if err := client.InLanguage(c.resource.Language(path, key)).Get(ctx, c.resource.Path(path, key), query, &answer); err != nil {
 			errs = append(errs, failed(c.resource, key, err))
 
 			continue

@@ -80,7 +80,7 @@ export function SnapshotsPage() {
                     </Table.Td>
                     <Table.Td>
                       <Group gap={4} justify="flex-end" wrap="nowrap">
-                        {abilities.vms.create && (
+                        {may.restore && (
                           <Tooltip label="Restore as new VM">
                             <ActionIcon variant="subtle" color="teal" aria-label="Restore as new VM" disabled={!ready} onClick={() => navigate({page: "create-vm", snapshot: uuid})}>
                               <IconCopyPlus size={16} />
