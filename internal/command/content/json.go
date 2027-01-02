@@ -102,6 +102,18 @@ func withDefaults(body map[string]any, defaults map[string]any) map[string]any {
 	return body
 }
 
+// withoutUnset is body without those of moments it says are not set, as the
+// API answers them: empty, which it takes for no moment.
+func withoutUnset(body map[string]any, moments []string) map[string]any {
+	for _, moment := range moments {
+		if body[moment] == "" {
+			delete(body, moment)
+		}
+	}
+
+	return body
+}
+
 // identify is the key of d the API answered with, its fields joined by
 // slashes, or nothing when it answered without one.
 func identify(d resource.Definition, answer json.RawMessage) string {

@@ -55,6 +55,10 @@ type ResourceDefinition struct {
 	// (mine) first, then everybody's (everyone).
 	Audiences []string `json:"audiences"`
 
+	// Spam says the session may list what was taken for spam of it, which
+	// is everybody's and in no other listing.
+	Spam bool `json:"spam"`
+
 	// Mine are what the session may ask of one's own, and Everyone what it
 	// may ask of everybody's.
 	Mine     Routes `json:"mine"`
@@ -84,26 +88,24 @@ type ResourceDefinition struct {
 // ResourceNew is the page of the web dashboard one of a resource is made
 // on.
 type ResourceNew struct {
-	// Name is what it is offered as: "New article".
+	// Name is what it is offered as: "New page".
 	Name string `json:"name"`
 	URL  string `json:"url"`
 }
 
 // ResourceLink is a page a row of a resource is shown or changed on: one of
 // the context's website or API, which a row's link is the address of, or
-// one of the app, which a row's link is the value of a filter of.
+// one of the app, which a row's link is the filters of.
 type ResourceLink struct {
-	// Name is what it is offered as: "Edit article".
+	// Name is what it is offered as: "Edit page".
 	Name string `json:"name"`
 
 	// Kind is what it does: view, edit, list or public.
 	Kind string `json:"kind"`
 
 	// Resource is, for a page of the app, the resource whose everybody's
-	// listing it opens, and Filter the filter that listing is narrowed by;
-	// both empty for a page of a site.
+	// listing it opens; empty for a page of a site.
 	Resource string `json:"resource"`
-	Filter   string `json:"filter"`
 
 	// Audiences are the listings the session is offered it in: mine,
 	// everyone.
@@ -118,6 +120,9 @@ type Routes struct {
 	Create bool `json:"create"`
 	Update bool `json:"update"`
 	Delete bool `json:"delete"`
+
+	// Revisions is reading what it was before.
+	Revisions bool `json:"revisions"`
 }
 
 // ResourceAction is something more a resource can be asked.
@@ -170,6 +175,9 @@ type ListQuery struct {
 	// Filters are the values of its filters, by name; an empty one
 	// narrows nothing.
 	Filters map[string]string `json:"filters"`
+
+	// Spam lists what was taken for spam alone, which is everybody's.
+	Spam bool `json:"spam,omitempty"`
 }
 
 // Listing is a page of a resource's listing, laid out as its table.
@@ -197,8 +205,8 @@ type Row struct {
 	Item json.RawMessage `json:"item"`
 
 	// Links are where its definition's links lead for it, by name: an
-	// address, or, for a page of the app, the value of its filter. A link
-	// it has none of is not offered for it.
+	// address, or, for a page of the app, the filters of its listing as a
+	// query. A link it has none of is not offered for it.
 	Links map[string]string `json:"links"`
 
 	// Actions are the names of its definition's actions of one thing that
@@ -226,7 +234,7 @@ func (r *Resources) Definitions(ctx context.Context) ([]ResourceDefinition, erro
 	described := []ResourceDefinition{}
 
 	for _, d := range r.definitions() {
-		if offered := describe(d, granted, sitesOf(c)); len(offered.Audiences) > 0 {
+		if offered := describe(d, granted, sitesOf(c)); len(offered.Audiences) > 0 || offered.Spam {
 			described = append(described, offered)
 		}
 	}
@@ -234,14 +242,19 @@ func (r *Resources) Definitions(ctx context.Context) ([]ResourceDefinition, erro
 	return withPagesListed(described), nil
 }
 
-// List reads a page of a resource's listing.
+// List reads a page of a resource's listing, or of what was taken for spam
+// of it, which is laid out as everybody's.
 func (r *Resources) List(ctx context.Context, name string, everyone bool, query ListQuery) (Listing, error) {
 	d, err := r.lookup(name)
 	if err != nil {
 		return Listing{}, err
 	}
 
-	path := routeOf(d, operationList, everyone)
+	path, rowsOf := routeOf(d, operationList, everyone), d.Rows
+	if query.Spam {
+		path, rowsOf, everyone = d.Spam, d.SpamRows, true
+	}
+
 	if len(path) == 0 {
 		return Listing{}, unserved(d, "listed")
 	}
@@ -266,7 +279,7 @@ func (r *Resources) List(ctx context.Context, name string, everyone bool, query 
 		return Listing{}, err
 	}
 
-	rows := d.Rows(decodeItems(raws))
+	rows := rowsOf(decodeItems(raws))
 	listing.Columns = headersOf(d)
 	listing.Rows = make([]Row, 0, len(rows))
 
@@ -418,6 +431,7 @@ func describe(d resource.Definition, granted access.Granted, sites sites) Resour
 		Section:     d.Section,
 		Key:         append([]string{}, d.Key...),
 		Audiences:   audiences,
+		Spam:        listsSpam(d, granted),
 		Mine:        mine,
 		Everyone:    everyone,
 		Actions:     actions,
@@ -440,11 +454,12 @@ func routesOf(d resource.Definition, everyone bool, granted access.Granted) Rout
 	}
 
 	return Routes{
-		List:   allowed(operationList),
-		Get:    allowed(operationGet),
-		Create: allowed(operationCreate),
-		Update: allowed(operationUpdate),
-		Delete: allowed(operationDelete),
+		List:      allowed(operationList),
+		Get:       allowed(operationGet),
+		Create:    allowed(operationCreate),
+		Update:    allowed(operationUpdate),
+		Delete:    allowed(operationDelete),
+		Revisions: allowed(operationRevisions),
 	}
 }
 

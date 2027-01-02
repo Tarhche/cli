@@ -119,6 +119,20 @@ func (c *Client) WithTimeout(timeout time.Duration) *Client {
 	return &copied
 }
 
+// InLanguage is a copy of the client that asks the API to answer in language
+// rather than in the client's own, and the client itself when it is empty:
+// for what the API keeps in each language and names by none.
+func (c *Client) InLanguage(language string) *Client {
+	if len(language) == 0 {
+		return c
+	}
+
+	copied := *c
+	copied.language = language
+
+	return &copied
+}
+
 // BaseURL is where the API is.
 func (c *Client) BaseURL() *url.URL {
 	u := *c.base

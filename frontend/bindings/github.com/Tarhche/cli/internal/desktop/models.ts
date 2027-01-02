@@ -382,8 +382,8 @@ export class KindAbilities {
     "update": boolean;
 
     /**
-     * Restore is replacing a VM's disk with a snapshot's, chosen among its
-     * snapshots.
+     * Restore is, of a VM, replacing its disk with a snapshot's, chosen
+     * among its snapshots, and of a snapshot making a VM from it.
      */
     "restore": boolean;
 
@@ -485,6 +485,11 @@ export class ListQuery {
      */
     "filters": { [_ in string]?: string };
 
+    /**
+     * Spam lists what was taken for spam alone, which is everybody's.
+     */
+    "spam"?: boolean;
+
     /** Creates a new ListQuery instance. */
     constructor($$source: Partial<ListQuery> = {}) {
         if (!("page" in $$source)) {
@@ -568,12 +573,18 @@ export class Listing {
 
 /**
  * LogsQuery narrows a log to what was written from one moment to another
- * (RFC 3339, both among it), and to its last lines.
+ * (RFC 3339, both among it), which is read a page at a time from its end
+ * back.
  */
 export class LogsQuery {
     "from"?: string;
     "to"?: string;
-    "tail"?: number;
+
+    /**
+     * Before is the next of the page read before this one, of which only
+     * older lines are read; empty reads the last ones.
+     */
+    "before"?: string;
 
     /** Creates a new LogsQuery instance. */
     constructor($$source: Partial<LogsQuery> = {}) {
@@ -911,6 +922,12 @@ export class ResourceDefinition {
     "audiences": string[];
 
     /**
+     * Spam says the session may list what was taken for spam of it, which
+     * is everybody's and in no other listing.
+     */
+    "spam": boolean;
+
+    /**
      * Mine are what the session may ask of one's own, and Everyone what it
      * may ask of everybody's.
      */
@@ -969,6 +986,9 @@ export class ResourceDefinition {
         if (!("audiences" in $$source)) {
             this["audiences"] = [];
         }
+        if (!("spam" in $$source)) {
+            this["spam"] = false;
+        }
         if (!("mine" in $$source)) {
             this["mine"] = (new Routes());
         }
@@ -1003,13 +1023,13 @@ export class ResourceDefinition {
     static createFrom($$source: any = {}): ResourceDefinition {
         const $$createField5_0 = $$createType3;
         const $$createField6_0 = $$createType3;
-        const $$createField7_0 = $$createType17;
         const $$createField8_0 = $$createType17;
-        const $$createField9_0 = $$createType19;
-        const $$createField10_0 = $$createType21;
-        const $$createField12_0 = $$createType3;
-        const $$createField13_0 = $$createType22;
-        const $$createField14_0 = $$createType24;
+        const $$createField9_0 = $$createType17;
+        const $$createField10_0 = $$createType19;
+        const $$createField11_0 = $$createType21;
+        const $$createField13_0 = $$createType3;
+        const $$createField14_0 = $$createType22;
+        const $$createField15_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("key" in $$parsedSource) {
             $$parsedSource["key"] = $$createField5_0($$parsedSource["key"]);
@@ -1018,25 +1038,25 @@ export class ResourceDefinition {
             $$parsedSource["audiences"] = $$createField6_0($$parsedSource["audiences"]);
         }
         if ("mine" in $$parsedSource) {
-            $$parsedSource["mine"] = $$createField7_0($$parsedSource["mine"]);
+            $$parsedSource["mine"] = $$createField8_0($$parsedSource["mine"]);
         }
         if ("everyone" in $$parsedSource) {
-            $$parsedSource["everyone"] = $$createField8_0($$parsedSource["everyone"]);
+            $$parsedSource["everyone"] = $$createField9_0($$parsedSource["everyone"]);
         }
         if ("actions" in $$parsedSource) {
-            $$parsedSource["actions"] = $$createField9_0($$parsedSource["actions"]);
+            $$parsedSource["actions"] = $$createField10_0($$parsedSource["actions"]);
         }
         if ("filters" in $$parsedSource) {
-            $$parsedSource["filters"] = $$createField10_0($$parsedSource["filters"]);
+            $$parsedSource["filters"] = $$createField11_0($$parsedSource["filters"]);
         }
         if ("columns" in $$parsedSource) {
-            $$parsedSource["columns"] = $$createField12_0($$parsedSource["columns"]);
+            $$parsedSource["columns"] = $$createField13_0($$parsedSource["columns"]);
         }
         if ("new" in $$parsedSource) {
-            $$parsedSource["new"] = $$createField13_0($$parsedSource["new"]);
+            $$parsedSource["new"] = $$createField14_0($$parsedSource["new"]);
         }
         if ("links" in $$parsedSource) {
-            $$parsedSource["links"] = $$createField14_0($$parsedSource["links"]);
+            $$parsedSource["links"] = $$createField15_0($$parsedSource["links"]);
         }
         return new ResourceDefinition($$parsedSource as Partial<ResourceDefinition>);
     }
@@ -1106,11 +1126,11 @@ export class ResourceFilter {
 /**
  * ResourceLink is a page a row of a resource is shown or changed on: one of
  * the context's website or API, which a row's link is the address of, or
- * one of the app, which a row's link is the value of a filter of.
+ * one of the app, which a row's link is the filters of.
  */
 export class ResourceLink {
     /**
-     * Name is what it is offered as: "Edit article".
+     * Name is what it is offered as: "Edit page".
      */
     "name": string;
 
@@ -1121,11 +1141,9 @@ export class ResourceLink {
 
     /**
      * Resource is, for a page of the app, the resource whose everybody's
-     * listing it opens, and Filter the filter that listing is narrowed by;
-     * both empty for a page of a site.
+     * listing it opens; empty for a page of a site.
      */
     "resource": string;
-    "filter": string;
 
     /**
      * Audiences are the listings the session is offered it in: mine,
@@ -1144,9 +1162,6 @@ export class ResourceLink {
         if (!("resource" in $$source)) {
             this["resource"] = "";
         }
-        if (!("filter" in $$source)) {
-            this["filter"] = "";
-        }
         if (!("audiences" in $$source)) {
             this["audiences"] = [];
         }
@@ -1158,10 +1173,10 @@ export class ResourceLink {
      * Creates a new ResourceLink instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceLink {
-        const $$createField4_0 = $$createType3;
+        const $$createField3_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("audiences" in $$parsedSource) {
-            $$parsedSource["audiences"] = $$createField4_0($$parsedSource["audiences"]);
+            $$parsedSource["audiences"] = $$createField3_0($$parsedSource["audiences"]);
         }
         return new ResourceLink($$parsedSource as Partial<ResourceLink>);
     }
@@ -1173,7 +1188,7 @@ export class ResourceLink {
  */
 export class ResourceNew {
     /**
-     * Name is what it is offered as: "New article".
+     * Name is what it is offered as: "New page".
      */
     "name": string;
     "url": string;
@@ -1210,6 +1225,11 @@ export class Routes {
     "update": boolean;
     "delete": boolean;
 
+    /**
+     * Revisions is reading what it was before.
+     */
+    "revisions": boolean;
+
     /** Creates a new Routes instance. */
     constructor($$source: Partial<Routes> = {}) {
         if (!("list" in $$source)) {
@@ -1226,6 +1246,9 @@ export class Routes {
         }
         if (!("delete" in $$source)) {
             this["delete"] = false;
+        }
+        if (!("revisions" in $$source)) {
+            this["revisions"] = false;
         }
 
         Object.assign(this, $$source);
@@ -1262,8 +1285,8 @@ export class Row {
 
     /**
      * Links are where its definition's links lead for it, by name: an
-     * address, or, for a page of the app, the value of its filter. A link
-     * it has none of is not offered for it.
+     * address, or, for a page of the app, the filters of its listing as a
+     * query. A link it has none of is not offered for it.
      */
     "links": { [_ in string]?: string };
 
@@ -1324,6 +1347,82 @@ export class Row {
             $$parsedSource["actions"] = $$createField4_0($$parsedSource["actions"]);
         }
         return new Row($$parsedSource as Partial<Row>);
+    }
+}
+
+/**
+ * SnapshotVMRequest is a VM to make from a snapshot, whose kind and image it
+ * takes.
+ */
+export class SnapshotVMRequest {
+    "name": string;
+
+    /**
+     * Resources may say no disk, which is then the snapshot's: a VM is given
+     * the larger of the two.
+     */
+    "resources": VMResources;
+
+    /**
+     * Ports are the guest ports the ingress serves.
+     */
+    "ports": number[];
+    "network": VMNetwork;
+
+    /**
+     * PersistentDisk keeps what is written to its disk across a stop and a
+     * start.
+     */
+    "persistent_disk": boolean;
+
+    /**
+     * LifetimeSeconds is how long it is kept; zero keeps it until it is
+     * deleted.
+     */
+    "lifetime_seconds": number;
+
+    /** Creates a new SnapshotVMRequest instance. */
+    constructor($$source: Partial<SnapshotVMRequest> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("resources" in $$source)) {
+            this["resources"] = (new VMResources());
+        }
+        if (!("ports" in $$source)) {
+            this["ports"] = [];
+        }
+        if (!("network" in $$source)) {
+            this["network"] = (new VMNetwork());
+        }
+        if (!("persistent_disk" in $$source)) {
+            this["persistent_disk"] = false;
+        }
+        if (!("lifetime_seconds" in $$source)) {
+            this["lifetime_seconds"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SnapshotVMRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SnapshotVMRequest {
+        const $$createField1_0 = $$createType12;
+        const $$createField2_0 = $$createType14;
+        const $$createField3_0 = $$createType15;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("resources" in $$parsedSource) {
+            $$parsedSource["resources"] = $$createField1_0($$parsedSource["resources"]);
+        }
+        if ("ports" in $$parsedSource) {
+            $$parsedSource["ports"] = $$createField2_0($$parsedSource["ports"]);
+        }
+        if ("network" in $$parsedSource) {
+            $$parsedSource["network"] = $$createField3_0($$parsedSource["network"]);
+        }
+        return new SnapshotVMRequest($$parsedSource as Partial<SnapshotVMRequest>);
     }
 }
 
@@ -1885,11 +1984,6 @@ export class VMRequest {
      * deleted.
      */
     "lifetime_seconds": number;
-
-    /**
-     * SnapshotUUID makes it from one of one's snapshots.
-     */
-    "snapshot_uuid"?: string;
 
     /** Creates a new VMRequest instance. */
     constructor($$source: Partial<VMRequest> = {}) {

@@ -34,6 +34,7 @@ type listCommand struct {
 
 	flags    *console.FlagSet
 	allUsers bool
+	spam     bool
 	page     uint
 	cursor   string
 	quiet    bool
@@ -87,6 +88,10 @@ func (c *listCommand) Configure(flags *console.FlagSet) {
 		console.Var(flags, &c.allUsers, console.Long("all-users"), "lists everybody's "+plural(c.resource)+" rather than one's own.", console.Short("A"), console.Default(false))
 	}
 
+	if c.listsSpam() {
+		console.Var(flags, &c.spam, console.Long("spam"), "lists everybody's "+plural(c.resource)+" that were taken for spam, which are not listed otherwise.", console.Default(false))
+	}
+
 	if len(c.resource.Cursor) > 0 {
 		console.Var(flags, &c.cursor, console.Long(flagName(c.resource.Cursor)), "lists the page that follows the one that named it as its next.", console.Default(""))
 	} else {
@@ -125,7 +130,12 @@ func (c *listCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	return formatter.Write(c.cli.Out, c.resource.Rows(items), formatter.Options{
+	rows := c.resource.Rows(items)
+	if c.spam {
+		rows = c.resource.SpamRows(items)
+	}
+
+	return formatter.Write(c.cli.Out, rows, formatter.Options{
 		Format:  c.format,
 		Table:   c.resource.Table,
 		Quiet:   c.quiet,
@@ -145,8 +155,18 @@ func (c *listCommand) audiences() []resource.Audience {
 	})
 }
 
+// listsSpam reports whether it may list what was taken for spam, which is
+// everybody's.
+func (c *listCommand) listsSpam() bool {
+	return len(c.resource.Spam) > 0 && slices.Contains(c.audiences(), resource.AudienceEveryone)
+}
+
 // route is where the listing is, and whose things it lists.
 func (c *listCommand) route() (string, resource.Audience) {
+	if c.spam {
+		return c.resource.Spam, resource.AudienceEveryone
+	}
+
 	if len(c.audience) > 0 {
 		return c.resource.PathsOf(c.audience).List, c.audience
 	}

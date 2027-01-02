@@ -115,7 +115,7 @@ export function ContainerPage({vm, id}: {vm: string; id: string}) {
         </Tabs.Panel>
         <Tabs.Panel value="logs" pt="md">
           {offered.logs && visited.has("logs") && (
-            <LogsPanel id={`container:${vm}/${id}`} read={(query) => Workloads.ContainerLogs(vm, id, query) as Promise<Logs>} active={current === "logs"} />
+            <LogsPanel read={(query) => Workloads.ContainerLogs(vm, id, query) as Promise<Logs>} active={current === "logs"} />
           )}
         </Tabs.Panel>
         <Tabs.Panel value="terminal" pt="md">

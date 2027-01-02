@@ -147,7 +147,7 @@ func TestSetSubscriptionCommand(t *testing.T) {
 
 		assert.Equal(t, "subscription", subscription.Name())
 		assert.Equal(t, "Display or set the subscription a user is on", subscription.Description())
-		assert.Equal(t, "tarhche user subscription [OPTIONS] UUID [SUBSCRIPTION_UUID]", subscription.Usage())
+		assert.Equal(t, "tarhche user subscription [OPTIONS] UUID [SUBSCRIPTION_CORRELATION_UUID]", subscription.Usage())
 	})
 
 	t.Run("without a client", func(t *testing.T) {

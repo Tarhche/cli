@@ -30,15 +30,15 @@ func TestCreateCommand(t *testing.T) {
 		t.Parallel()
 
 		api := newFakeAPI(map[string][]reply{
-			"POST /api/dashboard/articles": answered(http.StatusCreated, `{"correlation_uuid":"c1","language_code":"en"}`),
+			"POST /api/dashboard/pages": answered(http.StatusCreated, `{"correlation_uuid":"c1","language_code":"en"}`),
 		})
 		h := harness(t, api)
 
-		status := h.Run(newCreateCommand(h.Cli, lookup("article"), "tarhche article"), "-f", fileOf(t, `{"title":"Hello","view_count":31536000,"language_code":"en"}`))
+		status := h.Run(newCreateCommand(h.Cli, lookup("page"), "tarhche page"), "-f", fileOf(t, `{"title":"Hello","view_count":31536000,"language_code":"en"}`))
 
 		require.Equal(t, console.ExitSuccess, status, h.Err.String())
 		require.Len(t, api.requests(), 1)
-		assert.Equal(t, "POST /api/dashboard/articles", api.routes()[0])
+		assert.Equal(t, "POST /api/dashboard/pages", api.routes()[0])
 		assert.JSONEq(t, `{"title":"Hello","view_count":31536000,"language_code":"en"}`, api.requests()[0].Body)
 		assert.Equal(t, "application/json", api.requests()[0].Header.Get("Content-Type"))
 		assert.Equal(t, "c1/en\n", h.Out.String())
@@ -53,7 +53,7 @@ func TestCreateCommand(t *testing.T) {
 		status := h.Run(newCreateCommand(h.Cli, lookup("comment"), "tarhche comment"), "--file", fileOf(t, `{"body":"Hi","object_uuid":"c1"}`))
 
 		require.Equal(t, console.ExitSuccess, status, h.Err.String())
-		assert.JSONEq(t, `{"body":"Hi","object_uuid":"c1","object_type":"article"}`, api.requests()[0].Body)
+		assert.JSONEq(t, `{"body":"Hi","object_uuid":"c1","object_type":"page"}`, api.requests()[0].Body)
 		assert.Empty(t, h.Out.String())
 	})
 
@@ -86,14 +86,14 @@ func TestCreateCommand(t *testing.T) {
 	t.Run("from an array of one object, as inspect writes it", func(t *testing.T) {
 		t.Parallel()
 
-		api := newFakeAPI(map[string][]reply{"POST /api/dashboard/roles": answered(http.StatusCreated, `{"uuid":"r1"}`)})
+		api := newFakeAPI(map[string][]reply{"POST /api/dashboard/roles": answered(http.StatusCreated, `{"correlation_uuid":"r1","language_code":"en"}`)})
 		h := harness(t, api)
 
-		status := h.Run(newCreateCommand(h.Cli, lookup("role"), "tarhche role"), "-f", fileOf(t, `[{"translations":{"en":{"title":"Admin"}}}]`))
+		status := h.Run(newCreateCommand(h.Cli, lookup("role"), "tarhche role"), "-f", fileOf(t, `[{"language_code":"en","title":"Admin"}]`))
 
 		require.Equal(t, console.ExitSuccess, status, h.Err.String())
-		assert.JSONEq(t, `{"translations":{"en":{"title":"Admin"}}}`, api.requests()[0].Body)
-		assert.Equal(t, "r1\n", h.Out.String())
+		assert.JSONEq(t, `{"language_code":"en","title":"Admin"}`, api.requests()[0].Body)
+		assert.Equal(t, "r1/en\n", h.Out.String())
 	})
 
 	t.Run("what the api refuses", func(t *testing.T) {

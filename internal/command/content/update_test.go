@@ -32,15 +32,27 @@ func TestUpdateCommand(t *testing.T) {
 	t.Run("one's own by default, the key given in the place of the file's", func(t *testing.T) {
 		t.Parallel()
 
-		api := newFakeAPI(map[string][]reply{"PUT /api/dashboard/my/articles": answered(http.StatusNoContent, "")})
+		api := newFakeAPI(map[string][]reply{"PUT /api/dashboard/my/pages": answered(http.StatusNoContent, "")})
 		h := harness(t, api)
 
-		status := h.Run(newUpdateCommand(h.Cli, lookup("article"), "tarhche article"), "-f", fileOf(t, `{"title":"Hello","language_code":"fa"}`), "c1/en")
+		status := h.Run(newUpdateCommand(h.Cli, lookup("page"), "tarhche page"), "-f", fileOf(t, `{"title":"Hello","language_code":"fa"}`), "c1/en")
 
 		require.Equal(t, console.ExitSuccess, status, h.Err.String())
-		assert.Equal(t, []string{"PUT /api/dashboard/my/articles"}, api.routes())
+		assert.Equal(t, []string{"PUT /api/dashboard/my/pages"}, api.routes())
 		assert.JSONEq(t, `{"title":"Hello","correlation_uuid":"c1","language_code":"en"}`, api.requests()[0].Body)
 		assert.Equal(t, "c1/en\n", h.Out.String())
+	})
+
+	t.Run("a draft as inspect wrote it, without the moment it is not published at", func(t *testing.T) {
+		t.Parallel()
+
+		api := newFakeAPI(map[string][]reply{"PUT /api/dashboard/my/pages": answered(http.StatusNoContent, "")})
+		h := harness(t, api)
+
+		status := h.Run(newUpdateCommand(h.Cli, lookup("page"), "tarhche page"), "-f", fileOf(t, `[{"correlation_uuid":"c1","language_code":"en","title":"Hello","published_at":""}]`))
+
+		require.Equal(t, console.ExitSuccess, status, h.Err.String())
+		assert.JSONEq(t, `{"correlation_uuid":"c1","language_code":"en","title":"Hello"}`, api.requests()[0].Body)
 	})
 
 	t.Run("everybody's when asked, with the defaults of what the file does not say", func(t *testing.T) {
@@ -53,7 +65,7 @@ func TestUpdateCommand(t *testing.T) {
 
 		require.Equal(t, console.ExitSuccess, status, h.Err.String())
 		assert.Equal(t, []string{"PUT /api/dashboard/comments"}, api.routes())
-		assert.JSONEq(t, `{"uuid":"m1","body":"Hi","object_type":"article"}`, api.requests()[0].Body)
+		assert.JSONEq(t, `{"uuid":"m1","body":"Hi","object_type":"page"}`, api.requests()[0].Body)
 	})
 
 	t.Run("what is not there", func(t *testing.T) {
@@ -61,10 +73,10 @@ func TestUpdateCommand(t *testing.T) {
 
 		h := harness(t, newFakeAPI(nil))
 
-		status := h.Run(newUpdateCommand(h.Cli, lookup("article"), "tarhche article"), "-f", fileOf(t, `{"correlation_uuid":"c1","language_code":"en"}`))
+		status := h.Run(newUpdateCommand(h.Cli, lookup("page"), "tarhche page"), "-f", fileOf(t, `{"correlation_uuid":"c1","language_code":"en"}`))
 
 		assert.Equal(t, console.ExitFailure, status)
-		assert.Equal(t, "Error: no such article: c1/en\n", h.Err.String())
+		assert.Equal(t, "Error: no such page: c1/en\n", h.Err.String())
 	})
 
 	t.Run("a file that says no key, and no key given", func(t *testing.T) {
@@ -73,7 +85,7 @@ func TestUpdateCommand(t *testing.T) {
 		api := newFakeAPI(nil)
 		h := harness(t, api)
 
-		status := h.Run(newUpdateCommand(h.Cli, lookup("article"), "tarhche article"), "-f", fileOf(t, `{"correlation_uuid":"c1","language_code":""}`))
+		status := h.Run(newUpdateCommand(h.Cli, lookup("page"), "tarhche page"), "-f", fileOf(t, `{"correlation_uuid":"c1","language_code":""}`))
 
 		assert.Equal(t, console.ExitUsageError, status)
 		assert.Contains(t, h.Err.String(), "the file says no language_code: give the CORRELATION_UUID/LANGUAGE_CODE as an argument.")
@@ -85,7 +97,7 @@ func TestUpdateCommand(t *testing.T) {
 
 		h := harness(t, nil)
 
-		status := h.Run(newUpdateCommand(h.Cli, lookup("article"), "tarhche article"), "-f", fileOf(t, `{}`), "c1")
+		status := h.Run(newUpdateCommand(h.Cli, lookup("page"), "tarhche page"), "-f", fileOf(t, `{}`), "c1")
 
 		assert.Equal(t, console.ExitUsageError, status)
 		assert.Contains(t, h.Err.String(), `invalid key "c1"`)

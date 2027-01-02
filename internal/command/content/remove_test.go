@@ -58,7 +58,7 @@ func TestRemoveCommand(t *testing.T) {
 
 		require.Equal(t, console.ExitSuccess, status, h.Err.String())
 		assert.Equal(t, []string{"DELETE /api/dashboard/my/bookmarks"}, api.routes())
-		assert.JSONEq(t, `{"object_uuid":"c1","language_code":"en","object_type":"article"}`, api.requests()[0].Body)
+		assert.JSONEq(t, `{"object_uuid":"c1","language_code":"en","object_type":"page"}`, api.requests()[0].Body)
 		assert.Equal(t, "c1/en\n", h.Out.String())
 	})
 

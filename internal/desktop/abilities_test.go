@@ -35,7 +35,7 @@ func TestAbilities(t *testing.T) {
 		abilities := abilitiesOf(t,
 			"self.workload.vms.index", "self.workload.vms.show", "workload.vms.create", "self.workload.vms.manage", "self.workload.vms.delete", "self.workload.vms.logs",
 			"self.workload.vms.attach", "self.workload.vms.exec", "self.workload.vms.forward",
-			"self.workload.snapshots.index", "self.workload.snapshots.show", "workload.snapshots.create", "self.workload.snapshots.update", "self.workload.snapshots.delete",
+			"self.workload.snapshots.index", "self.workload.snapshots.show", "self.workload.snapshots.create", "self.workload.snapshots.restore", "self.workload.snapshots.update", "self.workload.snapshots.delete",
 			"self.workload.containers.index", "self.workload.containers.show", "workload.containers.create", "self.workload.containers.manage", "self.workload.containers.delete", "self.workload.containers.logs",
 			"self.workload.stacks.index", "self.workload.stacks.show", "workload.stacks.create", "self.workload.stacks.manage", "self.workload.stacks.delete",
 		)
@@ -47,7 +47,7 @@ func TestAbilities(t *testing.T) {
 			Networks:   desktop.KindAbilities{List: true, Create: true, Delete: true},
 			Volumes:    desktop.KindAbilities{List: true, Create: true, Delete: true},
 			Stacks:     desktop.KindAbilities{List: true, Show: true, Create: true, Start: true, Stop: true, Restart: true, Delete: true},
-			Snapshots:  desktop.KindAbilities{List: true, Show: true, Create: true, Update: true, Delete: true},
+			Snapshots:  desktop.KindAbilities{List: true, Show: true, Create: true, Update: true, Restore: true, Delete: true},
 		}, abilities)
 	})
 

@@ -42,6 +42,7 @@ export {
     ResourceNew,
     Routes,
     Row,
+    SnapshotVMRequest,
     StackRequest,
     Status,
     Target,

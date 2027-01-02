@@ -120,21 +120,26 @@ type profileResponse struct {
 	} `json:"impersonated_by"`
 }
 
-// rolesResponse is what the route of one's own roles answers.
+// rolesResponse is what the route of one's own roles answers: each in every
+// language it is in.
 type rolesResponse struct {
 	Items []struct {
-		UUID         string `json:"uuid"`
-		Translations map[string]struct {
-			Title string `json:"title"`
-		} `json:"translations"`
+		UUID            string `json:"correlation_uuid"`
+		CorrolatedItems []struct {
+			Title    string `json:"title"`
+			Language struct {
+				Code string `json:"code"`
+			} `json:"language"`
+		} `json:"corrolated_items"`
 	} `json:"items"`
 }
 
-// subscriptionResponse is what the route of one's own subscription answers.
+// subscriptionResponse is what the route of one's own subscription answers,
+// in the language of their account.
 type subscriptionResponse struct {
 	Subscription *struct {
-		UUID   string            `json:"uuid"`
-		Names  map[string]string `json:"names"`
+		UUID   string `json:"correlation_uuid"`
+		Name   string `json:"name"`
 		Quotas struct {
 			VMs       *quotaResponse `json:"vms"`
 			Snapshots *quotaResponse `json:"snapshots"`
@@ -262,9 +267,9 @@ func (c *infoCommand) readAccount(ctx context.Context, info *information) error 
 	}
 
 	for _, role := range roles.Items {
-		titles := make(map[string]string, len(role.Translations))
-		for language, translation := range role.Translations {
-			titles[language] = translation.Title
+		titles := make(map[string]string, len(role.CorrolatedItems))
+		for _, item := range role.CorrolatedItems {
+			titles[item.Language.Code] = item.Title
 		}
 
 		info.Roles = append(info.Roles, roleInfo{UUID: role.UUID, Title: cmp.Or(translated(titles, languages...), role.UUID)})
@@ -276,7 +281,7 @@ func (c *infoCommand) readAccount(ctx context.Context, info *information) error 
 
 	switch {
 	case err == nil:
-		info.Subscription = subscriptionOf(subscription, languages)
+		info.Subscription = subscriptionOf(subscription)
 	case ctx.Err() != nil:
 		return ctx.Err()
 	default:
@@ -286,9 +291,8 @@ func (c *infoCommand) readAccount(ctx context.Context, info *information) error 
 	return nil
 }
 
-// subscriptionOf is the subscription the API answered, its name in the
-// first of languages it has one in.
-func subscriptionOf(answered subscriptionResponse, languages []string) *subscriptionInfo {
+// subscriptionOf is the subscription the API answered.
+func subscriptionOf(answered subscriptionResponse) *subscriptionInfo {
 	held := &subscriptionInfo{
 		VMs:       usageInfo{Used: answered.Usage.VMs},
 		Snapshots: usageInfo{Used: answered.Usage.Snapshots},
@@ -298,7 +302,7 @@ func subscriptionOf(answered subscriptionResponse, languages []string) *subscrip
 
 	if s := answered.Subscription; s != nil {
 		held.UUID = s.UUID
-		held.Name = cmp.Or(translated(s.Names, languages...), s.UUID)
+		held.Name = cmp.Or(s.Name, s.UUID)
 
 		if q := s.Quotas.VMs; q != nil {
 			held.VMs.Limit = &q.Max

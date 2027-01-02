@@ -28,7 +28,7 @@ linters:
   settings:
     misspell:
       ignore-rules:
-        # the api's own field, which an article's language versions are listed in
+        # the api's own field, which a page's language versions are listed in
         - corrolated
     gosec:
       excludes:

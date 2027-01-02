@@ -45,7 +45,7 @@ func (c *setSubscriptionCommand) Description() string {
 }
 
 func (c *setSubscriptionCommand) Usage() string {
-	return c.group + " subscription [OPTIONS] UUID [SUBSCRIPTION_UUID]"
+	return c.group + " subscription [OPTIONS] UUID [SUBSCRIPTION_CORRELATION_UUID]"
 }
 
 func (c *setSubscriptionCommand) Configure(flags *console.FlagSet) {

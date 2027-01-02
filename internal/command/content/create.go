@@ -72,7 +72,7 @@ func (c *createCommand) run(ctx context.Context) error {
 	path, _, _ := c.resource.Route(resource.OperationCreate, false)
 
 	var answer json.RawMessage
-	if err := client.Post(ctx, path, withDefaults(body, c.resource.Defaults), &answer); err != nil {
+	if err := client.Post(ctx, path, withDefaults(withoutUnset(body, c.resource.Moments), c.resource.Defaults), &answer); err != nil {
 		return err
 	}
 

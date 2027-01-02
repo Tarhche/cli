@@ -16,7 +16,7 @@ var uuidKey = resource.Definition{Key: []string{"uuid"}}
 
 // showCommand shows one thing as the API answers it, as indented JSON or
 // through --format: one's profile, the estate's settings, or, when its
-// route names a uuid, the thing that uuid names.
+// route names a key, the thing that key is of.
 type showCommand struct {
 	cli         *command.Cli
 	name        string
@@ -24,14 +24,31 @@ type showCommand struct {
 	usage       string
 	path        string
 
+	// key is how what its route names is identified: by its uuid, unless it
+	// is made with of.
+	key resource.Definition
+
 	flags  *console.FlagSet
 	format string
 }
 
 var _ console.Command = &showCommand{}
 
-func newShowCommand(cli *command.Cli, name, description, usage, path string) *showCommand {
-	return &showCommand{cli: cli, name: name, description: description, usage: usage, path: path}
+// showOption shapes a show command.
+type showOption func(*showCommand)
+
+// of is a show command of what is identified as d is.
+func of(d resource.Definition) showOption {
+	return func(c *showCommand) { c.key = d }
+}
+
+func newShowCommand(cli *command.Cli, name, description, usage, path string, options ...showOption) *showCommand {
+	c := &showCommand{cli: cli, name: name, description: description, usage: usage, path: path, key: uuidKey}
+	for _, option := range options {
+		option(c)
+	}
+
+	return c
 }
 
 func (c *showCommand) Name() string {
@@ -57,7 +74,7 @@ func (c *showCommand) Run(ctx context.Context) console.ExitStatus {
 }
 
 func (c *showCommand) run(ctx context.Context) error {
-	path, err := c.route()
+	path, language, err := c.route()
 	if err != nil {
 		return err
 	}
@@ -68,28 +85,29 @@ func (c *showCommand) run(ctx context.Context) error {
 	}
 
 	var answer json.RawMessage
-	if err := client.Get(ctx, path, nil, &answer); err != nil {
+	if err := client.InLanguage(language).Get(ctx, path, nil, &answer); err != nil {
 		return err
 	}
 
 	return writeOne(c.cli.Out, answer, c.format)
 }
 
-// route is where what is shown is: the path, with the uuid it was given
-// in place of the one it names.
-func (c *showCommand) route() (string, error) {
-	if !strings.Contains(c.path, "{uuid}") {
-		return c.path, command.NoArgs(c.flags)
+// route is where what is shown is, the path with the key it was given in
+// place of what it names, and the language it is asked for in, when the key
+// says one the path does not name.
+func (c *showCommand) route() (path, language string, err error) {
+	if !strings.Contains(c.path, "{") {
+		return c.path, "", command.NoArgs(c.flags)
 	}
 
 	if err := command.ExactArgs(c.flags, 1); err != nil {
-		return "", err
+		return "", "", err
 	}
 
-	key, err := uuidKey.ParseKey(c.flags.Arg(0))
+	key, err := c.key.ParseKey(c.flags.Arg(0))
 	if err != nil {
-		return "", usageError(c.flags, "%s", err)
+		return "", "", usageError(c.flags, "%s", err)
 	}
 
-	return uuidKey.Path(c.path, key), nil
+	return c.key.Path(c.path, key), c.key.Language(c.path, key), nil
 }

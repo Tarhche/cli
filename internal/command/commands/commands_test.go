@@ -46,7 +46,7 @@ func TestNew(t *testing.T) {
 		out := help(t)
 
 		for _, name := range []string{
-			"article", "comment", "user", "role", "subscription", "file", "profile", "audit-log",
+			"page", "comment", "user", "role", "subscription", "file", "profile", "audit-log",
 			"container", "vm", "image", "network", "volume", "stack", "snapshot", "context",
 			"login", "logout", "version", "info", "ps", "run", "exec", "cp", "attach", "port-forward", "logs", "images", "rmi",
 		} {

@@ -88,7 +88,7 @@ func (c *updateCommand) run(ctx context.Context) error {
 		return err
 	}
 
-	if err := client.Put(ctx, c.resource.Path(path, key), withDefaults(body, c.resource.Defaults), nil); err != nil {
+	if err := client.Put(ctx, c.resource.Path(path, key), withDefaults(withoutUnset(body, c.resource.Moments), c.resource.Defaults), nil); err != nil {
 		return failed(c.resource, key, err)
 	}
 

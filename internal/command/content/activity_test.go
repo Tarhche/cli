@@ -16,8 +16,8 @@ import (
 func TestActivityCommand(t *testing.T) {
 	t.Parallel()
 
-	const activity = `{"from":"2026-11-22T11:00:00Z","to":"2026-11-22T12:00:00Z","step":1800,"actions":["articles.index","auth.login"],
-		"points":[{"at":"2026-11-22T11:00:00Z","total":12,"actions":{"articles.index":10,"auth.login":1},"other":1},
+	const activity = `{"from":"2026-11-22T11:00:00Z","to":"2026-11-22T12:00:00Z","step":1800,"actions":["pages.index","auth.login"],
+		"points":[{"at":"2026-11-22T11:00:00Z","total":12,"actions":{"pages.index":10,"auth.login":1},"other":1},
 			{"at":"2026-11-22T11:30:00Z","total":0,"other":0}]}`
 
 	logs := func() *fakeAPI {
@@ -38,9 +38,9 @@ func TestActivityCommand(t *testing.T) {
 		require.Equal(t, console.ExitSuccess, status, h.Err.String())
 		assert.Equal(t, []string{"GET /api/dashboard/my/audit-logs/activity"}, api.routes())
 		assert.Equal(t, ""+
-			"AT                     TOTAL     ARTICLES.INDEX   AUTH.LOGIN   OTHER\n"+
-			"2026-11-22T11:00:00Z   12        10               1            1\n"+
-			"2026-11-22T11:30:00Z   0         0                0            0\n", h.Out.String())
+			"AT                     TOTAL     PAGES.INDEX   AUTH.LOGIN   OTHER\n"+
+			"2026-11-22T11:00:00Z   12        10            1            1\n"+
+			"2026-11-22T11:30:00Z   0         0             0            0\n", h.Out.String())
 	})
 
 	t.Run("everybody's when asked, narrowed by the filters given", func(t *testing.T) {
@@ -75,7 +75,7 @@ func TestActivityCommand(t *testing.T) {
 
 		h := harness(t, logs())
 
-		status := h.Run(newActivityCommand(h.Cli, lookup("audit-log"), "tarhche audit-log"), "--format", `{{.at}} {{.total}} {{index .actions "articles.index"}}`)
+		status := h.Run(newActivityCommand(h.Cli, lookup("audit-log"), "tarhche audit-log"), "--format", `{{.at}} {{.total}} {{index .actions "pages.index"}}`)
 
 		require.Equal(t, console.ExitSuccess, status, h.Err.String())
 		assert.Equal(t, "2026-11-22T11:00:00Z 12 10\n2026-11-22T11:30:00Z 0 <no value>\n", h.Out.String())

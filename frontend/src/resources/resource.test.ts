@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import type {ResourceDefinition} from "../api/services";
 import type {Row} from "../api/services";
-import {actionsFor, audienceShown, audiencesOf, filtersFor, linksFor, nameOf, routesFor, rowActions, rowLinks, said} from "./resource";
+import {actionsFor, audienceOf, audiencesOf, filtersFor, filtersOf, linksFor, listingShown, listingsOf, nameOf, routesFor, rowActions, rowLinks, said} from "./resource";
 
 const definition = {
   name: "audit-log",
@@ -25,6 +25,14 @@ describe("resources", () => {
   it("lists the audiences it knows", () => {
     expect(audiencesOf(definition)).toEqual(["mine", "everyone"]);
     expect(audiencesOf({...definition, audiences: null} as unknown as ResourceDefinition)).toEqual([]);
+  });
+
+  it("lists its spam last, as everybody's, where the session may", () => {
+    expect(listingsOf(definition)).toEqual(["mine", "everyone"]);
+    expect(listingsOf({...definition, spam: true})).toEqual(["mine", "everyone", "spam"]);
+    expect(listingsOf({...definition, audiences: [], spam: true})).toEqual(["spam"]);
+    expect(audienceOf("spam")).toBe("everyone");
+    expect(audienceOf("mine")).toBe("mine");
   });
 
   it("asks an audience what it can be asked", () => {
@@ -53,15 +61,16 @@ describe("resources", () => {
     expect(actionsFor(definition, "everyone", true).map((a) => a.name)).not.toContain("archive");
   });
 
-  it("shows the audience chosen while it may still be listed, else the first that may", () => {
-    expect(audienceShown(["mine", "everyone"], "everyone")).toBe("everyone");
-    expect(audienceShown(["mine"], "everyone")).toBe("mine");
-    expect(audienceShown([], "everyone")).toBe("everyone");
+  it("shows the listing chosen while it may still be read, else the first that may", () => {
+    expect(listingShown(["mine", "everyone"], "everyone")).toBe("everyone");
+    expect(listingShown(["mine"], "spam")).toBe("mine");
+    expect(listingShown([], "everyone")).toBe("everyone");
   });
 
   it("offers the filters an audience's listing takes", () => {
     expect(filtersFor(definition, "mine").map((f) => f.name)).toEqual(["kind"]);
     expect(filtersFor(definition, "everyone").map((f) => f.name)).toEqual(["kind", "user_uuid"]);
+    expect(filtersFor(definition, "spam")).toEqual([]);
     expect(filtersFor({...definition, filters: null} as unknown as ResourceDefinition, "mine")).toEqual([]);
   });
 
@@ -69,6 +78,10 @@ describe("resources", () => {
     expect(nameOf(["c-1", "en"], ["", "Hello"])).toBe("Hello");
     expect(nameOf(["c-1", "en"], [" "])).toBe("c-1/en");
     expect(nameOf([], [])).toBe("");
+  });
+
+  it("narrows another listing by what a link leads to", () => {
+    expect(filtersOf("exam_uuid=x&language_code=en")).toEqual({exam_uuid: "x", language_code: "en"});
   });
 
   it("leaves out filters that say nothing", () => {
@@ -79,9 +92,9 @@ describe("resources", () => {
     const linked = {
       ...definition,
       links: [
-        {name: "View", kind: "view", resource: "", filter: "", audiences: ["mine", "everyone"]},
-        {name: "Edit", kind: "edit", resource: "", filter: "", audiences: ["everyone"]},
-        {name: "Attempts", kind: "list", resource: "exam-attempt", filter: "exam_uuid", audiences: []},
+        {name: "View", kind: "view", resource: "", audiences: ["mine", "everyone"]},
+        {name: "Edit", kind: "edit", resource: "", audiences: ["everyone"]},
+        {name: "Attempts", kind: "list", resource: "exam-attempt", audiences: []},
       ],
     } as unknown as ResourceDefinition;
     const row = {key: ["x"], cells: [], links: {Edit: "https://web.example/edit", Attempts: "x"}, actions: ["read"]} as unknown as Row;

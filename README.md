@@ -1,6 +1,6 @@
 # Tarhche CLI
 
-`tarhche` manages a [Tarhche](https://tarhche.com) estate from a terminal, the way `docker` manages containers. It manages everything the web dashboard does: content (articles, comments, users, roles and the rest) and workloads (VMs, containers, images, networks, volumes, stacks and snapshots). It also opens a terminal in a workload, runs commands there, copies files in and out, and forwards a workload's ports to your machine. Run with `--desktop`, or opened as an app is (from Finder or the Dock, Explorer, or a desktop entry), it is a desktop app that uses the same contexts and sessions.
+`tarhche` manages a [Tarhche](https://tarhche.com) estate from a terminal, the way `docker` manages containers. It manages everything the web dashboard does: content (pages, comments, users, roles and the rest) and workloads (VMs, containers, images, networks, volumes, stacks and snapshots). It also opens a terminal in a workload, runs commands there, copies files in and out, and forwards a workload's ports to your machine. Run with `--desktop`, or opened as an app is (from Finder or the Dock, Explorer, or a desktop entry), it is a desktop app that uses the same contexts and sessions.
 
 It is one binary per platform. On macOS and Windows it needs nothing beside it. On Linux it needs the C library every mainstream distribution has (glibc), which the desktop app loads its web view through; on a musl distribution such as Alpine, use the [Docker image](#docker), whose binary is the CLI alone and static. The desktop app needs a web view (see [Linux](#linux-the-desktop-apps-libraries)).
 
@@ -120,13 +120,13 @@ tarhche login -u you@example.com --password-stdin < pw   # or with a password
 tarhche info                                             # who you are, and where
 ```
 
-A context names an estate: its API, its workload ingress and its website. The `default` context is Tarhche itself (`https://backend.tarhche.com`, its website `https://tarhche.com`). Each context keeps its own session. The desktop app opens the website's pages, an article on the website or an edit page of the web dashboard, and links to nothing of a context that names no website.
+A context names an estate: its API, its workload ingress and its website. The `default` context is Tarhche itself (`https://backend.tarhche.com`, its website `https://tarhche.com`). Each context keeps its own session. The desktop app opens the website's pages, a public one or an edit page of the web dashboard, and links to nothing of a context that names no website.
 
 ```sh
 tarhche context create --api https://api.example.com --ingress https://workload.example.com --web https://example.com staging
 tarhche context use staging
 tarhche context ls
-tarhche --context default article ls     # one command against another context
+tarhche --context default page ls        # one command against another context
 ```
 
 Workloads have docker's commands and flags wherever docker has the command:
@@ -135,7 +135,7 @@ Workloads have docker's commands and flags wherever docker has the command:
 tarhche vm ls
 tarhche ps                               # your containers, as docker ps
 tarhche run [OPTIONS] IMAGE [COMMAND]    # a container in one of your Docker VMs
-tarhche logs -f CONTAINER
+tarhche logs -f CONTAINER                # its last 50 lines, and what it writes on; --tail all shows them all
 tarhche exec -it CONTAINER sh            # a command, with a terminal
 tarhche cp ./site CONTAINER:/srv         # files in, and out the other way round
 tarhche port-forward CONTAINER 8080:80   # localhost:8080 is the container's port 80
@@ -145,6 +145,7 @@ A VM has the same, in its group: a terminal of its own, commands, files and port
 
 ```sh
 tarhche vm create --docker --name builds
+tarhche vm create --from-snapshot SNAPSHOT
 tarhche vm attach builds                 # its shell
 tarhche vm exec builds uname -a
 tarhche vm cp builds:/var/log/syslog .
@@ -156,9 +157,11 @@ A port a VM publishes is forwarded through the ingress as it is; one it does not
 Content has a group of commands per resource:
 
 ```sh
-tarhche article ls                       # your own articles
-tarhche article ls -A                    # everybody's, if you may see them
-tarhche article inspect CORRELATION_UUID/en   # an article is one of its languages
+tarhche page ls                          # your own pages, a row for each language one is in
+tarhche page ls -A                       # everybody's, if you may see them
+tarhche page inspect CORRELATION_UUID/en # a page in one of its languages
+tarhche page revisions CORRELATION_UUID/en   # what it was before
+tarhche comment ls --spam                # what was taken for spam, if you may see it
 tarhche user ls
 tarhche role create -f role.json
 ```
@@ -166,7 +169,7 @@ tarhche role create -f role.json
 Listings are tables by default. As with docker, `--format` takes `json` (one item per line), a Go template, or `table` followed by a template for a table with headers. `-q` prints only the IDs:
 
 ```sh
-tarhche article ls --format json
+tarhche page ls --format json
 tarhche vm ls -q
 ```
 
@@ -192,7 +195,7 @@ A container has no keychain, so the configuration and the session are kept in a 
 docker volume create tarhche
 printf '%s\n' "$TARHCHE_PASSWORD" | docker run --rm -i -v tarhche:/home/tarhche/.tarhche \
   ghcr.io/tarhche/cli login -u you@example.com --password-stdin
-docker run --rm -v tarhche:/home/tarhche/.tarhche ghcr.io/tarhche/cli article ls
+docker run --rm -v tarhche:/home/tarhche/.tarhche ghcr.io/tarhche/cli page ls
 ```
 
 ## Development

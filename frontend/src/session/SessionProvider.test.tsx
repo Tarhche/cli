@@ -65,7 +65,7 @@ describe("SessionProvider", () => {
 
   it("reads what the session may do again every so often while there is one, asking nothing more of the estate", async () => {
     vi.useFakeTimers();
-    vi.mocked(Session.Permissions).mockResolvedValue(["articles.index", "self.workload.vms.index"] as never);
+    vi.mocked(Session.Permissions).mockResolvedValue(["pages.index", "self.workload.vms.index"] as never);
     render(
       <SessionProvider>
         <Consumer />
@@ -82,7 +82,7 @@ describe("SessionProvider", () => {
 
     expect(Session.Permissions).toHaveBeenCalledTimes(1);
     expect(Session.Status).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("articles.index, self.workload.vms.index")).toBeInTheDocument();
+    expect(screen.getByText("pages.index, self.workload.vms.index")).toBeInTheDocument();
   });
 
   it("does not read it again while there is no session", async () => {

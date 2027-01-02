@@ -120,7 +120,7 @@ func TestSetRolesCommand(t *testing.T) {
 
 		assert.Equal(t, "roles", roles.Name())
 		assert.Equal(t, "Display or set the roles given to a user", roles.Description())
-		assert.Equal(t, "tarhche user roles [OPTIONS] UUID [ROLE_UUID...]", roles.Usage())
+		assert.Equal(t, "tarhche user roles [OPTIONS] UUID [ROLE_CORRELATION_UUID...]", roles.Usage())
 	})
 
 	t.Run("an output that cannot be written", func(t *testing.T) {

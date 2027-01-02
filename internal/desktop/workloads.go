@@ -51,11 +51,12 @@ var (
 	vmLogsRoute       = route{http.MethodGet, mine("vms", "{uuid}", "logs")}
 	vmUsageRoute      = route{http.MethodGet, mine("vms", "{uuid}", "usage")}
 
-	snapshotsRoute      = route{http.MethodGet, mine("snapshots")}
-	snapshotRoute       = route{http.MethodGet, mine("snapshots", "{uuid}")}
-	createSnapshotRoute = route{http.MethodPost, everyone("vms", "{uuid}", "snapshots")}
-	renameSnapshotRoute = route{http.MethodPatch, mine("snapshots", "{uuid}")}
-	deleteSnapshotRoute = route{http.MethodDelete, mine("snapshots", "{uuid}")}
+	snapshotsRoute       = route{http.MethodGet, mine("snapshots")}
+	snapshotRoute        = route{http.MethodGet, mine("snapshots", "{uuid}")}
+	createSnapshotRoute  = route{http.MethodPost, mine("vms", "{uuid}", "snapshots")}
+	restoreSnapshotRoute = route{http.MethodPost, mine("snapshots", "{uuid}", "vms")}
+	renameSnapshotRoute  = route{http.MethodPatch, mine("snapshots", "{uuid}")}
+	deleteSnapshotRoute  = route{http.MethodDelete, mine("snapshots", "{uuid}")}
 
 	containersRoute       = route{http.MethodGet, mine("containers")}
 	containerRoute        = route{http.MethodGet, mine("vms", "{uuid}", "containers", "{id}")}
@@ -141,9 +142,28 @@ type VMRequest struct {
 	// LifetimeSeconds is how long it is kept; zero keeps it until it is
 	// deleted.
 	LifetimeSeconds int64 `json:"lifetime_seconds"`
+}
 
-	// SnapshotUUID makes it from one of one's snapshots.
-	SnapshotUUID string `json:"snapshot_uuid,omitempty"`
+// SnapshotVMRequest is a VM to make from a snapshot, whose kind and image it
+// takes.
+type SnapshotVMRequest struct {
+	Name string `json:"name"`
+
+	// Resources may say no disk, which is then the snapshot's: a VM is given
+	// the larger of the two.
+	Resources VMResources `json:"resources"`
+
+	// Ports are the guest ports the ingress serves.
+	Ports   []uint    `json:"ports"`
+	Network VMNetwork `json:"network"`
+
+	// PersistentDisk keeps what is written to its disk across a stop and a
+	// start.
+	PersistentDisk bool `json:"persistent_disk"`
+
+	// LifetimeSeconds is how long it is kept; zero keeps it until it is
+	// deleted.
+	LifetimeSeconds int64 `json:"lifetime_seconds"`
 }
 
 // NewDockerVM is a Docker VM to make for a container or a stack; what it
@@ -230,11 +250,15 @@ type VolumeRequest struct {
 }
 
 // LogsQuery narrows a log to what was written from one moment to another
-// (RFC 3339, both among it), and to its last lines.
+// (RFC 3339, both among it), which is read a page at a time from its end
+// back.
 type LogsQuery struct {
 	From string `json:"from,omitempty"`
 	To   string `json:"to,omitempty"`
-	Tail uint   `json:"tail,omitempty"`
+
+	// Before is the next of the page read before this one, of which only
+	// older lines are read; empty reads the last ones.
+	Before string `json:"before,omitempty"`
 }
 
 // UsageQuery is the span what was used is read over (RFC 3339): no end is
@@ -318,6 +342,11 @@ func (w *Workloads) Snapshot(ctx context.Context, uuid string) (json.RawMessage,
 // running or stopped.
 func (w *Workloads) CreateSnapshot(ctx context.Context, vmUUID, name string) (json.RawMessage, error) {
 	return w.send(ctx, createSnapshotRoute.at(vmUUID), nil, map[string]string{"name": name})
+}
+
+// RestoreSnapshot makes a VM of one's own from one of one's snapshots.
+func (w *Workloads) RestoreSnapshot(ctx context.Context, uuid string, request SnapshotVMRequest) (json.RawMessage, error) {
+	return w.send(ctx, restoreSnapshotRoute.at(uuid), nil, request)
 }
 
 // RenameSnapshot renames one of one's snapshots.
@@ -513,10 +542,7 @@ func (q LogsQuery) values() url.Values {
 	values := url.Values{}
 	set(values, "from", q.From)
 	set(values, "to", q.To)
-
-	if q.Tail > 0 {
-		values.Set("tail", strconv.FormatUint(uint64(q.Tail), 10))
-	}
+	set(values, "before", q.Before)
 
 	return values
 }

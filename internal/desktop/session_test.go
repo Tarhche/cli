@@ -263,7 +263,7 @@ func TestSession(t *testing.T) {
 		api := newRecorder(http.StatusOK, `{"uuid":"u-1","name":"Sarah","username":"sarah","email":"s@example.com","avatar":"a.png"}`)
 		session, _, authenticator, _ := newSession(t, api)
 		expires := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
-		permissions := []string{"self.workload.vms.index", "articles.index"}
+		permissions := []string{"self.workload.vms.index", "pages.index"}
 		authenticator.On("Status", testify.Anything, testContext).Return(auth.Status{LoggedIn: true, Method: "oauth", Subject: "u-1", ExpiresAt: expires, Permissions: permissions}, nil).Once()
 
 		status, err := session.Status(context.Background())
@@ -389,12 +389,12 @@ func TestSession(t *testing.T) {
 		t.Parallel()
 
 		api := newRecorder(http.StatusOK, `{}`)
-		session := desktop.NewSession(newWorkspaceGranting(t, api, "articles.index", "self.workload.vms.exec"), &mock.Authenticator{})
+		session := desktop.NewSession(newWorkspaceGranting(t, api, "pages.index", "self.workload.vms.exec"), &mock.Authenticator{})
 
 		permissions, err := session.Permissions(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"articles.index", "self.workload.vms.exec"}, permissions)
+		assert.Equal(t, []string{"pages.index", "self.workload.vms.exec"}, permissions)
 		assert.Zero(t, api.count(), "the estate is asked nothing")
 	})
 

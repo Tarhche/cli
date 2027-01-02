@@ -250,6 +250,9 @@ export type Items<T> = {
 export type LogLine = {
   at: string;
 
+  /** Where it is among the lines of its moment, which no other line of its log has with that moment. */
+  seq: number;
+
   /** Where it came from: a VM's kernel, main or exec. */
   source?: string;
 
@@ -258,11 +261,12 @@ export type LogLine = {
   line: string;
 };
 
+/** A page of a log, its oldest line first. */
 export type Logs = {
   items: LogLine[] | null;
 
-  /** Whether more was written than one answer carries. */
-  truncated: boolean;
+  /** What the page of the lines before these is asked for by; nothing when there are none. */
+  next?: string;
 };
 
 /** What was used over a step, starting at at. */

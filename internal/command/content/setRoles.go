@@ -60,15 +60,15 @@ func (c *setRolesCommand) Description() string {
 }
 
 func (c *setRolesCommand) Usage() string {
-	return c.group + " roles [OPTIONS] UUID [ROLE_UUID...]"
+	return c.group + " roles [OPTIONS] UUID [ROLE_CORRELATION_UUID...]"
 }
 
 func (c *setRolesCommand) Configure(flags *console.FlagSet) {
 	c.flags = flags
 	c.add, c.remove = nil, nil
 
-	flags.Var(&c.add, console.Long("add"), "gives the user a role besides those they have; given again for each role.")
-	flags.Var(&c.remove, console.Long("rm"), "takes a role away from the user; given again for each role.")
+	flags.Var(&c.add, console.Long("add"), "gives the user a role besides those they have, by its correlation uuid; given again for each role.")
+	flags.Var(&c.remove, console.Long("rm"), "takes a role away from the user, by its correlation uuid; given again for each role.")
 	console.Var(flags, &c.clear, console.Long("clear"), "takes every role away from the user.", console.Default(false))
 }
 

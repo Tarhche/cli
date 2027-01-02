@@ -34,20 +34,33 @@ const (
 	AudienceMine Audience = "mine"
 )
 
-// Operation is one of the five things a resource may be asked.
+// Operation is one of the things a resource may be asked.
 type Operation string
 
 // The operations, each served at the route of its name (see Paths).
 const (
-	OperationList   Operation = "list"
-	OperationGet    Operation = "get"
-	OperationCreate Operation = "create"
-	OperationUpdate Operation = "update"
-	OperationDelete Operation = "delete"
+	OperationList      Operation = "list"
+	OperationGet       Operation = "get"
+	OperationCreate    Operation = "create"
+	OperationUpdate    Operation = "update"
+	OperationDelete    Operation = "delete"
+	OperationRevisions Operation = "revisions"
 )
+
+// LanguageKey is the key field that names a thing's language.
+const LanguageKey = "language_code"
 
 // ErrInvalidKey is a key that is not one of the resource's.
 var ErrInvalidKey = errors.New("invalid key")
+
+const (
+	// VersionsField is the field of a row saying how many versions its item
+	// has, the row's own among them.
+	VersionsField = "versions"
+
+	// SpamField is the field of a row saying it was taken for spam.
+	SpamField = "spam"
+)
 
 // noValue is what a template writes of a field an item does not have.
 const noValue = "<no value>"
@@ -55,15 +68,20 @@ const noValue = "<no value>"
 // Paths are the routes of one audience of a resource: everybody's, which an
 // administrator manages, or one's own. A route that is empty is not served.
 // Get and Delete name the resource's key fields in braces, as
-// "/api/dashboard/articles/{correlation_uuid}/{language_code}"; the key
-// fields a route does not name in braces are sent in its body, as an
-// update's are.
+// "/api/dashboard/pages/{correlation_uuid}/{language_code}"; the key fields
+// a route does not name in braces are sent in its body, as an update's are,
+// but for the language one is read in, which its request asks for (see
+// Definition.Language).
 type Paths struct {
 	List   string
 	Get    string
 	Create string
 	Update string
 	Delete string
+
+	// Revisions is where what one was after each change is listed, naming
+	// the key fields as Get does. A revision is deleted there, by its number.
+	Revisions string
 }
 
 // Route is the path op is served at, empty when it is not served.
@@ -79,6 +97,8 @@ func (p Paths) Route(op Operation) string {
 		return p.Update
 	case OperationDelete:
 		return p.Delete
+	case OperationRevisions:
+		return p.Revisions
 	default:
 		return ""
 	}
@@ -141,7 +161,7 @@ const (
 	SiteAPI Site = "api"
 
 	// SiteApp is another page of the desktop app: everybody's listing of a
-	// resource, narrowed by one of its filters.
+	// resource, narrowed by its filters.
 	SiteApp Site = "app"
 )
 
@@ -168,20 +188,19 @@ const (
 // dashboard's listing offers them, a page of the website opened in the
 // browser.
 type Link struct {
-	// Name is what it is offered as: "Edit article".
+	// Name is what it is offered as: "Edit page".
 	Name string
 	Kind LinkKind
 	Site Site
 
 	// Path is a template over a row of where it leads: a path on its site,
-	// or, on the app's, the value of Filter. A row it writes nothing of has
-	// no such page.
+	// or, on the app's, the filters the listing is narrowed by, as a query:
+	// "exam_uuid=...&language_code=en". A row it writes nothing of has no
+	// such page.
 	Path string
 
-	// Resource is the resource whose listing a link of the app opens, and
-	// Filter the filter Path writes the value of.
+	// Resource is the resource whose listing a link of the app opens.
 	Resource string
-	Filter   string
 
 	// Requires are what the session has to be allowed of the audience it is
 	// offered in, as the web dashboard asks before it offers a page: an
@@ -199,7 +218,7 @@ func (l Link) OfferedTo(audience Audience) bool {
 
 // New is the page of the web dashboard one of a resource is made on.
 type New struct {
-	// Name is what it is offered as: "New article".
+	// Name is what it is offered as: "New page".
 	Name string
 
 	// Path is where it is on the website.
@@ -251,11 +270,11 @@ type Filter struct {
 
 // Definition is a kind of thing the dashboard manages.
 type Definition struct {
-	// Name is the singular the CLI's group is named after: "article".
+	// Name is the singular the CLI's group is named after: "page".
 	Name string
-	// Plural is how the API names more than one: "articles".
+	// Plural is how the API names more than one: "pages".
 	Plural string
-	// Title is what the desktop app calls them: "Articles".
+	// Title is what the desktop app calls them: "Pages".
 	Title       string
 	Description string
 	Section     string
@@ -267,6 +286,11 @@ type Definition struct {
 
 	Everyone Paths
 	Mine     Paths
+
+	// Spam is where everybody's things that were taken for spam are listed,
+	// which every other listing leaves out; empty for what is never taken
+	// for any.
+	Spam string
 
 	Actions []Action
 
@@ -280,8 +304,12 @@ type Definition struct {
 
 	// Versions is the field of a listed item holding the versions it is
 	// listed as, when a listing is of each of them rather than of the item:
-	// an article's languages, in "corrolated_items". See Rows.
+	// a page's languages, in "corrolated_items". See Rows.
 	Versions string
+
+	// Moments are the fields the API answers empty when they are not set,
+	// and takes only when they are: a page's published_at.
+	Moments []string
 
 	// Defaults are the fields a body sent to it carries when it does not
 	// say them itself: a bookmark's object_type.
@@ -326,6 +354,14 @@ func (d Definition) BodyKey(path string, key []string) map[string]any {
 	}
 
 	return fields
+}
+
+// Language is the language a thing is asked for in, when its key says one
+// that path does not name; empty otherwise.
+func (d Definition) Language(path string, key []string) string {
+	language, _ := d.BodyKey(path, key)[LanguageKey].(string)
+
+	return language
 }
 
 // PathsOf are the routes of an audience.
@@ -477,7 +513,8 @@ func (d Definition) KeyOf(row any) ([]string, error) {
 
 // Rows are what a listing shows of the items the API answered it with: an
 // item a row, but an item that keeps its versions (see Versions) a row for
-// each of them, its own fields beside the version's.
+// each of them, its own fields beside the version's, and how many versions
+// it has in VersionsField.
 func (d Definition) Rows(items []any) []any {
 	if len(d.Versions) == 0 {
 		return items
@@ -502,6 +539,7 @@ func (d Definition) Rows(items []any) []any {
 
 			row := make(map[string]any, len(object)+len(fields))
 			maps.Copy(row, fields)
+			row[VersionsField] = len(versions)
 
 			for field, value := range object {
 				if field != d.Versions {
@@ -510,6 +548,23 @@ func (d Definition) Rows(items []any) []any {
 			}
 
 			rows = append(rows, row)
+		}
+	}
+
+	return rows
+}
+
+// SpamRows are what a listing of spam shows of the items the API answered
+// it with: its rows, each said to be spam in SpamField, as reading one says
+// and the listing does not.
+func (d Definition) SpamRows(items []any) []any {
+	rows := slices.Clone(d.Rows(items))
+
+	for i, row := range rows {
+		if fields, isObject := row.(map[string]any); isObject {
+			said := maps.Clone(fields)
+			said[SpamField] = true
+			rows[i] = said
 		}
 	}
 
