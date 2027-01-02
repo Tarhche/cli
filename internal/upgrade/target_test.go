@@ -42,6 +42,7 @@ func TestArchiveName(t *testing.T) {
 		platform Platform
 		name     string
 	}{
+		{platform: Platform{OS: "android", Arch: "arm64"}, name: "tarhche_0.2.0_android_arm64.apk"},
 		{platform: Platform{OS: "darwin", Arch: "amd64"}, name: "tarhche_0.2.0_darwin_amd64.tar.gz"},
 		{platform: Platform{OS: "darwin", Arch: "arm64"}, name: "tarhche_0.2.0_darwin_arm64.tar.gz"},
 		{platform: Platform{OS: "linux", Arch: "386"}, name: "tarhche_0.2.0_linux_386.tar.gz"},

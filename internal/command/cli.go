@@ -6,6 +6,7 @@ package command
 import (
 	"context"
 	"io"
+	"path/filepath"
 	"sync"
 
 	"github.com/danceable/console"
@@ -36,6 +37,37 @@ type Globals struct {
 	Debug     bool   `usage:"says more of what goes wrong." long:"debug" short:"D" env:"TARHCHE_DEBUG"`
 	Desktop   bool   `usage:"opens the desktop app instead of running a command." long:"desktop"`
 	Version   bool   `usage:"prints the version and exits." long:"version" short:"v"`
+}
+
+// Flags are what another tarhche is started with to talk to what this one
+// does, and as this one does. The directory of the configuration is named from
+// the root, as that one may be started elsewhere.
+func (g Globals) Flags() []string {
+	if len(g.ConfigDir) > 0 {
+		if whole, err := filepath.Abs(g.ConfigDir); err == nil {
+			g.ConfigDir = whole
+		}
+	}
+
+	var flags []string
+
+	for _, flag := range []struct{ name, value string }{
+		{name: "config", value: g.ConfigDir},
+		{name: "context", value: g.Context},
+		{name: "host", value: g.Host},
+		{name: "ingress", value: g.Ingress},
+		{name: "language", value: g.Language},
+	} {
+		if len(flag.value) > 0 {
+			flags = append(flags, "--"+flag.name+"="+flag.value)
+		}
+	}
+
+	if g.Debug {
+		flags = append(flags, "--debug")
+	}
+
+	return flags
 }
 
 // Cli is what commands are built on.

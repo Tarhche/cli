@@ -333,6 +333,36 @@ func TestParseGlobals(t *testing.T) {
 	})
 }
 
+func TestGlobalsFlags(t *testing.T) {
+	t.Parallel()
+
+	t.Run("another tarhche started with them does as this one", func(t *testing.T) {
+		t.Parallel()
+
+		globals := Globals{ConfigDir: t.TempDir(), Context: "local", Host: "http://127.0.0.1:8080", Ingress: "http://127.0.0.1:8081", Language: "fa", Debug: true}
+
+		var read Globals
+		ParseGlobals(globals.Flags(), &read)
+
+		assert.Equal(t, globals, read)
+	})
+
+	t.Run("the directory of the configuration is the same one elsewhere", func(t *testing.T) {
+		t.Parallel()
+
+		here, err := os.Getwd()
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{"--config=" + filepath.Join(here, "conf")}, Globals{ConfigDir: "conf"}.Flags())
+	})
+
+	t.Run("what was not said is left out, and so is what this one does", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Empty(t, Globals{Desktop: true, Version: true}.Flags())
+	})
+}
+
 func TestIsTerminal(t *testing.T) {
 	t.Parallel()
 

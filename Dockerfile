@@ -4,26 +4,21 @@
 # reads FROM lines alone. CI reads the linter's and GoReleaser's versions
 # from here too, so that make lint and make snapshot run what CI runs.
 
-FROM golang:1.27-trixie AS golang
-
 FROM golangci/golangci-lint:v2.16 AS golangci-lint
 
 FROM goreleaser/goreleaser:v2.20.7 AS goreleaser
 
-# develop is the toolbox every make target runs in: Go, Node, wails3, the
+# develop is the toolbox every make target runs in: Go, wails3, the
 # linter and GoReleaser, so that nothing but Docker has to be installed on
 # the host. It is Debian rather than Alpine because the race detector needs
 # glibc. The checkout mounted on /app is owned by whoever owns it on the
 # host, which git refuses to read as root unless it is told it is safe.
-FROM node:26.15-trixie AS develop
+FROM golang:1.27-trixie AS develop
 
-COPY --from=golang /usr/local/go /usr/local/go
 COPY --from=golangci-lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
 COPY --from=goreleaser /usr/bin/goreleaser /usr/local/bin/goreleaser
 
-ENV GOPATH=/go \
-    PATH=/go/bin:/usr/local/go/bin:${PATH} \
-    GOTOOLCHAIN=local
+ENV GOTOOLCHAIN=local
 
 # librsvg and ImageMagick render the app's icons from build/icon.svg (make
 # icons), and zip packs the macOS app bundle a release publishes.
@@ -40,9 +35,9 @@ WORKDIR /app
 
 # build cross-compiles the CLI alone on the machine building the image: the
 # image has no display to open the desktop app on, and a binary that never
-# loads a web view (nodesktop) is static, which scratch needs. A release
-# binary loads one at run time (Wails' purego backend), and so needs the C
-# library of a desktop.
+# opens a window (nodesktop) is static, which scratch needs. A release binary
+# loads what it draws its window with at run time (Wails' purego backend), and
+# so needs the C library of a desktop.
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 
 ARG TARGETOS

@@ -109,6 +109,25 @@ func (p Paths) served() bool {
 	return p != Paths{}
 }
 
+// Permit is a permission the API asks for beside that of the route, on
+// something a row is of rather than the row itself: attending the exam an
+// attempt is at. Whoever holds it over anybody's may, and whoever holds the
+// one over one's own, "self." before it, where it is theirs.
+type Permit struct {
+	// Permission is the one over anybody's: "exams.attend".
+	Permission string
+
+	// Record is the field of a row that names what it is decided on, and
+	// Owner the one that names whose that is.
+	Record string
+	Owner  string
+}
+
+// Own is the permission over what is one's own.
+func (p Permit) Own() string {
+	return "self." + p.Permission
+}
+
 // Action is something more than reading, creating, changing and deleting
 // that a resource can be asked: a contact message marked read, say. It
 // takes nothing but the key of what it is asked of, if its path names one.
@@ -138,6 +157,9 @@ type Action struct {
 
 	// Mine says it is one of one's own routes rather than everybody's.
 	Mine bool
+
+	// Permit is what it takes beside what its route does, if anything.
+	Permit *Permit
 }
 
 // Audience is whose things the action is asked of.
@@ -207,6 +229,9 @@ type Link struct {
 	// edit page needs reading and changing. None is a page anybody opens.
 	Requires []Operation
 
+	// Permit is what it takes beside that, if anything.
+	Permit *Permit
+
 	// Audiences are the listings it is offered in; none is every one.
 	Audiences []Audience
 }
@@ -231,6 +256,11 @@ type New struct {
 type App struct {
 	// Hidden says the app has no page of it.
 	Hidden bool
+
+	// Permit is what it takes to have a page of it, on any record at all,
+	// when its listing takes nothing: what is there for whoever may do
+	// something with it is empty for anybody else.
+	Permit *Permit
 
 	// Audiences are whose things its page lists, of those it is served to;
 	// every one when none.

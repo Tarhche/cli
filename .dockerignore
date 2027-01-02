@@ -4,5 +4,4 @@
 bin
 dist
 coverage.*
-frontend/node_modules
-frontend/dist
+.wails

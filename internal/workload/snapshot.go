@@ -63,6 +63,11 @@ func (c *Client) Snapshots(ctx context.Context, vmUUID string) ([]SnapshotManife
 	return api.All[SnapshotManifest](ctx, c.api, c.path("snapshots"), narrowed(vmUUID))
 }
 
+// SnapshotPage is one page of the snapshots; the first is 1.
+func (c *Client) SnapshotPage(ctx context.Context, page uint) (api.Page[SnapshotManifest], error) {
+	return api.List[SnapshotManifest](ctx, c.api, c.path("snapshots"), nil, page)
+}
+
 // Snapshot is the snapshot of uuid.
 func (c *Client) Snapshot(ctx context.Context, uuid string) (SnapshotManifest, error) {
 	var snapshot SnapshotManifest

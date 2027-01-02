@@ -81,8 +81,6 @@ linters:
         text: G301
         linters:
           - gosec
-    paths:
-      - frontend/node_modules
 
 formatters:
   enable:
@@ -94,8 +92,6 @@ formatters:
         - github.com/Tarhche/cli
   exclusions:
     generated: lax
-    paths:
-      - frontend/node_modules
 
 issues:
   max-issues-per-linter: 0

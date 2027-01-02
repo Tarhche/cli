@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	testify "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/Tarhche/cli/internal/upgrade"
 	upgrademock "github.com/Tarhche/cli/internal/upgrade/mock"
@@ -30,17 +29,17 @@ func TestRestartCommand(t *testing.T) {
 		command   string
 		args      []string
 	}{
-		{name: "an app bundle on macOS is opened as an app", goos: "darwin", installed: bundle, command: "open", args: []string{"-n", "/Applications/Tarhche.app", "--args", "--desktop"}},
-		{name: "a binary on macOS is started with --desktop", goos: "darwin", installed: binary, command: "/usr/local/bin/tarhche", args: []string{"--desktop"}},
-		{name: "a binary on Linux is started with --desktop", goos: "linux", installed: binary, command: "/usr/local/bin/tarhche", args: []string{"--desktop"}},
-		{name: "a binary on Windows is started with --desktop", goos: "windows", installed: exe, command: `C:\Tools\tarhche.exe`, args: []string{"--desktop"}},
+		{name: "an app bundle on macOS is opened as an app", goos: "darwin", installed: bundle, command: "open", args: []string{"-n", "/Applications/Tarhche.app", "--args", "--desktop", "--context=local"}},
+		{name: "a binary on macOS is started with --desktop", goos: "darwin", installed: binary, command: "/usr/local/bin/tarhche", args: []string{"--desktop", "--context=local"}},
+		{name: "a binary on Linux is started with --desktop", goos: "linux", installed: binary, command: "/usr/local/bin/tarhche", args: []string{"--desktop", "--context=local"}},
+		{name: "a binary on Windows is started with --desktop", goos: "windows", installed: exe, command: `C:\Tools\tarhche.exe`, args: []string{"--desktop", "--context=local"}},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			command, args := restartCommand(c.goos, c.installed)
+			command, args := restartCommand(c.goos, c.installed, []string{"--context=local"})
 
 			assert.Equal(t, c.command, command)
 			assert.Equal(t, c.args, args)
@@ -71,7 +70,7 @@ func TestUpdatesRestart(t *testing.T) {
 		starts := make(chan started, 1)
 		quits := make(chan struct{}, 1)
 
-		updates := NewUpdates(upgrader, nil, func() { quits <- struct{}{} })
+		updates := NewUpdates(upgrader, func() []string { return []string{"--config=/home/sarah/conf"} }, func() { quits <- struct{}{} })
 		updates.goos = "darwin"
 		updates.start = func(name string, args ...string) error {
 			starts <- started{name: name, args: slices.Clone(args)}
@@ -79,20 +78,20 @@ func TestUpdatesRestart(t *testing.T) {
 			return startErr
 		}
 
-		_, err := updates.Upgrade(context.Background(), "0.2.0")
+		_, err := updates.Upgrade(context.Background(), "0.2.0", func(UpdateProgress) {})
 		require.NoError(t, err)
 
 		return updates, starts, quits
 	}
 
-	t.Run("it starts what was installed, and quits", func(t *testing.T) {
+	t.Run("it starts what was installed on what the app is on, and quits", func(t *testing.T) {
 		t.Parallel()
 
 		updates, starts, quits := newUpdates(t, nil)
 
 		require.NoError(t, updates.Restart())
 
-		assert.Equal(t, started{name: "open", args: []string{"-n", "/Applications/Tarhche.app", "--args", "--desktop"}}, <-starts)
+		assert.Equal(t, started{name: "open", args: []string{"-n", "/Applications/Tarhche.app", "--args", "--desktop", "--config=/home/sarah/conf"}}, <-starts)
 		<-quits
 	})
 
@@ -144,47 +143,5 @@ func TestUpdatesExplained(t *testing.T) {
 		broken := errors.New("the archive is broken")
 
 		assert.Equal(t, broken, NewUpdates(&upgrademock.Upgrader{}, nil, func() {}).explained(broken))
-	})
-}
-
-// window is a window a test brings forward, which notes what it was asked.
-type window struct {
-	asked []string
-}
-
-func (w *window) UnMinimise() { w.asked = append(w.asked, "unminimise") }
-
-func (w *window) Show() application.Window {
-	w.asked = append(w.asked, "show")
-
-	return nil
-}
-
-func (w *window) Focus() { w.asked = append(w.asked, "focus") }
-
-// emitter is an Emitter a test hears the events of.
-type emitter struct {
-	emitted []string
-}
-
-func (e *emitter) Emit(name string, _ ...any) bool {
-	e.emitted = append(e.emitted, name)
-
-	return false
-}
-
-func TestCheckForUpdates(t *testing.T) {
-	t.Parallel()
-
-	t.Run("the window comes forward and its frontend is asked to look for a newer release", func(t *testing.T) {
-		t.Parallel()
-
-		w := &window{}
-		e := &emitter{}
-
-		checkForUpdates(w, e)
-
-		assert.Equal(t, []string{"unminimise", "show", "focus"}, w.asked)
-		assert.Equal(t, []string{EventCheckForUpdates}, e.emitted)
 	})
 }

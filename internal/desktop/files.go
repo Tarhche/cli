@@ -2,26 +2,33 @@ package desktop
 
 import (
 	"context"
-	"path"
 
 	"github.com/Tarhche/cli/internal/command"
+	"github.com/Tarhche/cli/internal/transfer"
 )
 
-// CopyRequest is something to copy between the host and a workload: a file,
-// or a directory and what is in it.
+// CopyRequest is something to copy between this device and a workload: a
+// file, or a directory and what is in it.
 type CopyRequest struct {
-	Target Target `json:"target"`
+	Target Target
 
 	// Path is where it is in the workload, or is to go.
-	Path string `json:"path"`
+	Path string
 
-	// LocalPath is where it is on the host, or is to go.
-	LocalPath string `json:"local_path"`
+	// LocalPath is where it is on this device, or is to go.
+	LocalPath string
+
+	// Progress is told how many bytes of it went by; nil is told nothing.
+	Progress func(done int64)
 }
 
-// Copier copies between the host and workloads, as docker cp does, through
-// the workload ingress of the context cli talks to.
+// Copier lists the files of workloads and copies between them and this
+// device, as docker cp does, through the workload ingress of the context
+// cli talks to.
 type Copier interface {
+	// List is what the directory dir of target holds.
+	List(ctx context.Context, cli *command.Cli, target Target, dir string) ([]transfer.Entry, error)
+
 	// CopyIn copies what is at the request's local path into the workload,
 	// at its path.
 	CopyIn(ctx context.Context, cli *command.Cli, request CopyRequest) error
@@ -31,59 +38,29 @@ type Copier interface {
 	CopyOut(ctx context.Context, cli *command.Cli, request CopyRequest) error
 }
 
-// Chooser asks the user for a path on the host, in the operating system's
-// own dialogs.
-type Chooser interface {
-	// Open asks for a file or a directory to read; empty is none chosen.
-	Open(title string) (string, error)
-
-	// Save asks where to write what is called filename; empty is none
-	// chosen.
-	Save(title, filename string) (string, error)
-}
-
-// Files is how the frontend copies between the host and workloads, asking
-// where on the host in the operating system's own dialogs.
+// Files are the files of the workloads of the context the app talks to.
 type Files struct {
 	workspace *Workspace
 	copier    Copier
-	chooser   Chooser
 }
 
-// NewFiles is the file service of workspace, copying through copier and
-// asking for paths on the host through chooser.
-func NewFiles(workspace *Workspace, copier Copier, chooser Chooser) *Files {
-	return &Files{workspace: workspace, copier: copier, chooser: chooser}
+// NewFiles is the file service of workspace, reaching into workloads
+// through copier.
+func NewFiles(workspace *Workspace, copier Copier) *Files {
+	return &Files{workspace: workspace, copier: copier}
 }
 
-// CopyIn asks for a file or a directory on the host and copies it into
-// target at remotePath. It answers what it copied, or nothing when nothing
-// was chosen.
-func (f *Files) CopyIn(ctx context.Context, target Target, remotePath string) (string, error) {
-	local, err := f.chooser.Open("Copy into " + remotePath)
-	if err != nil || len(local) == 0 {
-		return "", err
-	}
-
-	if err := f.copier.CopyIn(ctx, f.workspace.Cli(), CopyRequest{Target: target, Path: remotePath, LocalPath: local}); err != nil {
-		return "", err
-	}
-
-	return local, nil
+// List is what the directory dir of target holds, its directories first.
+func (f *Files) List(ctx context.Context, target Target, dir string) ([]transfer.Entry, error) {
+	return f.copier.List(ctx, f.workspace.Cli(), target, dir)
 }
 
-// CopyOut asks where on the host to copy what is at remotePath in target,
-// and copies it there. It answers where it copied it, or nothing when
-// nowhere was chosen.
-func (f *Files) CopyOut(ctx context.Context, target Target, remotePath string) (string, error) {
-	local, err := f.chooser.Save("Copy "+remotePath+" to", path.Base(remotePath))
-	if err != nil || len(local) == 0 {
-		return "", err
-	}
+// CopyIn copies what is on this device into a workload.
+func (f *Files) CopyIn(ctx context.Context, request CopyRequest) error {
+	return f.copier.CopyIn(ctx, f.workspace.Cli(), request)
+}
 
-	if err := f.copier.CopyOut(ctx, f.workspace.Cli(), CopyRequest{Target: target, Path: remotePath, LocalPath: local}); err != nil {
-		return "", err
-	}
-
-	return local, nil
+// CopyOut copies what is in a workload to this device.
+func (f *Files) CopyOut(ctx context.Context, request CopyRequest) error {
+	return f.copier.CopyOut(ctx, f.workspace.Cli(), request)
 }

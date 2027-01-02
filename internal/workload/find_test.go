@@ -444,7 +444,7 @@ func TestResolver(t *testing.T) {
 		fake := workloadtest.New().On(http.MethodGet, mine+"/vms", http.StatusOK, vms())
 		server := clientOf(t, fake, Mine)
 
-		vm, err := NewResolver(server.api).VM(context.Background(), "web")
+		vm, err := server.Resolver().VM(context.Background(), "web")
 
 		require.NoError(t, err)
 		assert.Equal(t, VM{UUID: uuidOfWeb, Name: "web", Slug: "web-x1y2", Docker: true, State: "running", Ports: []uint{8080}}, vm)
@@ -455,7 +455,7 @@ func TestResolver(t *testing.T) {
 
 		fake := workloadtest.New().On(http.MethodGet, mine+"/vms", http.StatusOK, vms())
 
-		_, err := NewResolver(clientOf(t, fake, Mine).api).VM(context.Background(), "nothing")
+		_, err := clientOf(t, fake, Mine).Resolver().VM(context.Background(), "nothing")
 
 		assert.ErrorIs(t, err, ErrNotFound)
 	})
@@ -481,7 +481,7 @@ func TestResolver(t *testing.T) {
 		t.Parallel()
 
 		fake := workloadtest.New().On(http.MethodGet, mine+"/containers", http.StatusOK, workloadtest.Items(workloadtest.Container("c1", "abcdef123456", "nginx", "running", uuidOfWeb, "web")))
-		resolver := NewResolver(clientOf(t, fake, Mine).api)
+		resolver := clientOf(t, fake, Mine).Resolver()
 
 		_, err := resolver.Container(context.Background(), "redis")
 		assert.EqualError(t, err, "no such container: redis")

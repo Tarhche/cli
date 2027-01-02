@@ -61,10 +61,11 @@ type Store interface {
 // keychain, the file, or, when it names neither, the keychain when it works
 // on this machine and the file when it does not.
 func Open(cfg *config.File) (Store, error) {
-	return open(cfg, SystemKeyring{})
+	return OpenWith(cfg, SystemKeyring{})
 }
 
-func open(cfg *config.File, backend Backend) (Store, error) {
+// OpenWith is Open where backend is the keychain.
+func OpenWith(cfg *config.File, backend Backend) (Store, error) {
 	switch cfg.CredentialsStore {
 	case StoreFile:
 		return NewFile(cfg.Dir()), nil

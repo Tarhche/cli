@@ -65,22 +65,21 @@ func (w *Workspace) Client(ctx context.Context) (*api.Client, error) {
 	return w.current.Client(ctx)
 }
 
-// Granted are what the session of the context the app talks to may do, as
-// the access token its requests are signed with says: renewed first when it
-// runs out, as a request's would be. It is a hint of what to offer; the API
-// decides every request.
-func (w *Workspace) Granted(ctx context.Context) (access.Granted, error) {
+// Access is what the session of the context the app talks to may do, as far
+// as the access token its requests are signed with says: renewed first when
+// it runs out, as a request's would be.
+func (w *Workspace) Access(ctx context.Context) (access.Access, error) {
 	tokens, err := w.Cli().Tokens()
 	if err != nil {
-		return nil, err
+		return access.Access{}, err
 	}
 
 	token, err := tokens.Token(ctx)
 	if err != nil {
-		return nil, err
+		return access.Access{}, err
 	}
 
-	return access.GrantedBy(token), nil
+	return access.Of(token), nil
 }
 
 // ContextName is the name of the context the app talks to.

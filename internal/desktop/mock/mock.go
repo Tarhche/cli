@@ -1,6 +1,5 @@
 // Package mock holds test doubles of what the desktop app is given: how it
-// signs in, reaches into workloads, asks for paths on the host and tells
-// its frontend what happened.
+// signs in and reaches into workloads.
 package mock
 
 import (
@@ -8,18 +7,14 @@ import (
 	"context"
 	"io"
 	"sync"
-	"testing"
-	"time"
 
 	testify "github.com/stretchr/testify/mock"
 
 	"github.com/Tarhche/cli/internal/auth"
 	"github.com/Tarhche/cli/internal/command"
 	"github.com/Tarhche/cli/internal/desktop"
+	"github.com/Tarhche/cli/internal/transfer"
 )
-
-// patience bounds how long a test waits for something to happen.
-const patience = 5 * time.Second
 
 var (
 	_ desktop.Authenticator  = (*Authenticator)(nil)
@@ -28,8 +23,6 @@ var (
 	_ desktop.Forwarder      = (*Forwarder)(nil)
 	_ desktop.PortForward    = (*PortForward)(nil)
 	_ desktop.Copier         = (*Copier)(nil)
-	_ desktop.Chooser        = (*Chooser)(nil)
-	_ desktop.Emitter        = (*Emitter)(nil)
 )
 
 // Authenticator signs in and out as a test expects.
@@ -94,6 +87,15 @@ type Copier struct {
 	testify.Mock
 }
 
+// List is called as a test expects.
+func (m *Copier) List(ctx context.Context, cli *command.Cli, target desktop.Target, dir string) ([]transfer.Entry, error) {
+	args := m.Called(ctx, cli, target, dir)
+
+	entries, _ := args.Get(0).([]transfer.Entry)
+
+	return entries, args.Error(1)
+}
+
 // CopyIn is called as a test expects.
 func (m *Copier) CopyIn(ctx context.Context, cli *command.Cli, request desktop.CopyRequest) error {
 	return m.Called(ctx, cli, request).Error(0)
@@ -102,25 +104,6 @@ func (m *Copier) CopyIn(ctx context.Context, cli *command.Cli, request desktop.C
 // CopyOut is called as a test expects.
 func (m *Copier) CopyOut(ctx context.Context, cli *command.Cli, request desktop.CopyRequest) error {
 	return m.Called(ctx, cli, request).Error(0)
-}
-
-// Chooser chooses paths as a test expects.
-type Chooser struct {
-	testify.Mock
-}
-
-// Open is called as a test expects.
-func (m *Chooser) Open(title string) (string, error) {
-	args := m.Called(title)
-
-	return args.String(0), args.Error(1)
-}
-
-// Save is called as a test expects.
-func (m *Chooser) Save(title, filename string) (string, error) {
-	args := m.Called(title, filename)
-
-	return args.String(0), args.Error(1)
 }
 
 // Terminal is a terminal a test says what it says, and hears what is typed
@@ -288,56 +271,4 @@ func (f *PortForward) stop(err error) {
 		f.err = err
 		close(f.stopped)
 	})
-}
-
-// Event is something an Emitter was told of.
-type Event struct {
-	Name string
-	Data any
-}
-
-// Emitter hears the events the desktop tells its frontend of, in order.
-type Emitter struct {
-	events chan Event
-}
-
-// NewEmitter is an emitter that heard nothing yet.
-func NewEmitter() *Emitter {
-	return &Emitter{events: make(chan Event, 256)}
-}
-
-// Emit hears an event, carrying the one data it is given, or all of it.
-func (e *Emitter) Emit(name string, data ...any) bool {
-	var carried any = data
-	if len(data) == 1 {
-		carried = data[0]
-	}
-
-	e.events <- Event{Name: name, Data: carried}
-
-	return false
-}
-
-// Next is the next event it heard, which t waits a while for.
-func (e *Emitter) Next(t testing.TB) Event {
-	t.Helper()
-
-	select {
-	case event := <-e.events:
-		return event
-	case <-time.After(patience):
-		t.Fatal("no event was emitted")
-
-		return Event{}
-	}
-}
-
-// Quiet reports whether it heard nothing more for a little while.
-func (e *Emitter) Quiet() bool {
-	select {
-	case <-e.events:
-		return false
-	case <-time.After(50 * time.Millisecond):
-		return true
-	}
 }

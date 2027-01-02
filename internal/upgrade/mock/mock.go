@@ -16,6 +16,11 @@ type Upgrader struct {
 	testify.Mock
 }
 
+// Current is called as a test expects.
+func (m *Upgrader) Current() string {
+	return m.Called().String(0)
+}
+
 // Check is called as a test expects.
 func (m *Upgrader) Check(ctx context.Context) (upgrade.Check, error) {
 	args := m.Called(ctx)
@@ -48,4 +53,23 @@ func (m *Upgrader) Install(ctx context.Context, release upgrade.Release, progres
 	installation, _ := args.Get(0).(upgrade.Installation)
 
 	return installation, args.Error(1)
+}
+
+var _ upgrade.Installer = (*Installer)(nil)
+
+// Installer is a system that installs releases as a test expects.
+type Installer struct {
+	testify.Mock
+}
+
+// Folder is called as a test expects.
+func (m *Installer) Folder() (string, error) {
+	args := m.Called()
+
+	return args.String(0), args.Error(1)
+}
+
+// Install is called as a test expects.
+func (m *Installer) Install(path string) error {
+	return m.Called(path).Error(0)
 }

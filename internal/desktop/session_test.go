@@ -14,6 +14,7 @@ import (
 	testify "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Tarhche/cli/internal/access"
 	"github.com/Tarhche/cli/internal/auth"
 	"github.com/Tarhche/cli/internal/command"
 	"github.com/Tarhche/cli/internal/command/commandtest"
@@ -257,14 +258,13 @@ func TestSession(t *testing.T) {
 		assert.ErrorIs(t, err, failure)
 	})
 
-	t.Run("a session is whoever its profile says, with what its roles allow", func(t *testing.T) {
+	t.Run("a session is whoever its profile says", func(t *testing.T) {
 		t.Parallel()
 
 		api := newRecorder(http.StatusOK, `{"uuid":"u-1","name":"Sarah","username":"sarah","email":"s@example.com","avatar":"a.png"}`)
 		session, _, authenticator, _ := newSession(t, api)
 		expires := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
-		permissions := []string{"self.workload.vms.index", "pages.index"}
-		authenticator.On("Status", testify.Anything, testContext).Return(auth.Status{LoggedIn: true, Method: "oauth", Subject: "u-1", ExpiresAt: expires, Permissions: permissions}, nil).Once()
+		authenticator.On("Status", testify.Anything, testContext).Return(auth.Status{LoggedIn: true, Method: "oauth", Subject: "u-1", ExpiresAt: expires}, nil).Once()
 
 		status, err := session.Status(context.Background())
 
@@ -273,7 +273,6 @@ func TestSession(t *testing.T) {
 		assert.Equal(t, "oauth", status.Method)
 		assert.Equal(t, "u-1", status.Subject)
 		assert.Equal(t, expires, status.ExpiresAt)
-		assert.Equal(t, permissions, status.Permissions)
 		assert.Equal(t, &desktop.User{UUID: "u-1", Name: "Sarah", Username: "sarah", Email: "s@example.com", Avatar: "a.png"}, status.User)
 		assert.False(t, status.Ended)
 		assert.False(t, status.Blocked)
@@ -414,6 +413,42 @@ func TestSession(t *testing.T) {
 		_, err := desktop.NewSession(workspaceFailing(t, nil, auth.ErrSessionEnded), &mock.Authenticator{}).Permissions(context.Background())
 
 		assert.ErrorIs(t, err, auth.ErrSessionEnded)
+	})
+
+	t.Run("what it may do is what its token and its roles say", func(t *testing.T) {
+		t.Parallel()
+
+		api := newRecorder(http.StatusOK, `{"items":[],"statements":[{"effect":"disallow","action":"pages.index","resources":["p-1"]},{"effect":"allow","action":"*","resources":["*"]}]}`)
+
+		may, err := desktop.NewSession(newWorkspaceGranting(t, api, "pages.index"), &mock.Authenticator{}).Access(context.Background())
+
+		require.NoError(t, err)
+		assert.Equal(t, access.Access{Subject: "u-1", Granted: access.Granted{"pages.index"}, Statements: []access.Statement{
+			{Effect: "allow", Action: "*", Resources: []string{"*"}},
+			{Effect: "disallow", Action: "pages.index", Resources: []string{"p-1"}},
+		}}, may)
+		assert.Equal(t, access.StatementsPath, api.last(t).Path)
+	})
+
+	t.Run("the token says alone what it may do while its roles cannot be read", func(t *testing.T) {
+		t.Parallel()
+
+		may, err := desktop.NewSession(newWorkspaceGranting(t, newRecorder(http.StatusInternalServerError, ``), "pages.index"), &mock.Authenticator{}).Access(context.Background())
+
+		require.NoError(t, err)
+		assert.Equal(t, access.Access{Subject: "u-1", Granted: access.Granted{"pages.index"}}, may)
+	})
+
+	t.Run("a session that cannot be had, or is over, may do nothing, saying why", func(t *testing.T) {
+		t.Parallel()
+
+		_, lostErr := desktop.NewSession(workspaceFailing(t, nil, auth.ErrSessionEnded), &mock.Authenticator{}).Access(context.Background())
+		_, overErr := desktop.NewSession(newWorkspaceGranting(t, newRecorder(http.StatusUnauthorized, ``)), &mock.Authenticator{}).Access(context.Background())
+		_, brokenErr := desktop.NewSession(brokenWorkspace(t), &mock.Authenticator{}).Access(context.Background())
+
+		assert.ErrorIs(t, lostErr, auth.ErrSessionEnded)
+		assert.True(t, desktop.FailureOf(overErr).LoggedOut)
+		assert.Error(t, brokenErr)
 	})
 
 	t.Run("signing in or out talks to the context afresh", func(t *testing.T) {

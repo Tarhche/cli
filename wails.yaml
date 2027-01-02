@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://v3.wails.io/schemas/wails.v3.json
+#
+# The phone and tablet apps, which wails3 builds (scripts/phone.sh): the same
+# window as on a computer, from cmd/app. Every other binary is built by go
+# build alone.
+version: 3
+
+project:
+  package: ./cmd/app
+  native: true
+  name: tarhche
+  product_name: Tarhche
+  identifier: com.tarhche.cli
+  # The version, the one in ldflags and Android's are written by
+  # scripts/phone.sh.
+  version: 0.0.0
+  binary_name: tarhche
+  description: Tarhche on a phone
+  icon: build/phone.png
+  supported_platforms: [android, ios]
+
+frontend:
+  disabled: true
+
+build:
+  output: bin
+  trim_path: true
+  strip: true
+  ldflags:
+    - -X=github.com/Tarhche/cli/internal/version.Version=dev
+
+android:
+  # Android 11 is the first where an app may save a file with the downloads
+  # without asking for all of the storage.
+  minimum_sdk: 30
+  # What Android tells a newer version by: it installs none over a higher one.
+  version_code: 1
+  manifest: build/android/AndroidManifest.xml

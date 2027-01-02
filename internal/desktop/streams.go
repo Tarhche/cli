@@ -58,7 +58,7 @@ func (s *Streams) Open(ctx context.Context, cli *command.Cli, request TerminalRe
 // open opens a terminal as Open does, a stream's refusal as the ingress
 // answered it.
 func (s *Streams) open(ctx context.Context, cli *command.Cli, request TerminalRequest) (Terminal, error) {
-	dialer, resolver, err := reachOf(ctx, cli)
+	dialer, resolver, err := reachOf(ctx, cli, request.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +116,7 @@ func (s *Streams) Forward(ctx context.Context, cli *command.Cli, request Forward
 // forward forwards a port as Forward does, a stream's refusal as the
 // ingress answered it.
 func (s *Streams) forward(ctx context.Context, cli *command.Cli, request ForwardRequest) (PortForward, error) {
-	dialer, resolver, err := reachOf(ctx, cli)
+	dialer, resolver, err := reachOf(ctx, cli, request.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +172,16 @@ func (s *Streams) heard(event portforward.Event) {
 	}
 }
 
+// List is what the directory dir of target holds.
+func (s *Streams) List(ctx context.Context, cli *command.Cli, target Target, dir string) ([]transfer.Entry, error) {
+	files, err := filesOf(ctx, cli, target)
+	if err != nil {
+		return nil, err
+	}
+
+	return files.List(ctx, dir)
+}
+
 // CopyIn copies what is at the request's local path into the workload, at
 // its path, as docker cp does.
 func (s *Streams) CopyIn(ctx context.Context, cli *command.Cli, request CopyRequest) error {
@@ -180,7 +190,7 @@ func (s *Streams) CopyIn(ctx context.Context, cli *command.Cli, request CopyRequ
 		return err
 	}
 
-	_, err = transfer.Upload(ctx, files, request.LocalPath, request.Path, nil, transfer.Options{})
+	_, err = transfer.Upload(ctx, files, request.LocalPath, request.Path, nil, transfer.Options{Progress: request.Progress})
 
 	return err
 }
@@ -193,15 +203,18 @@ func (s *Streams) CopyOut(ctx context.Context, cli *command.Cli, request CopyReq
 		return err
 	}
 
-	_, err = transfer.Download(ctx, files, request.Path, request.LocalPath, nil, transfer.Options{})
+	_, err = transfer.Download(ctx, files, request.Path, request.LocalPath, nil, transfer.Options{Progress: request.Progress})
 
 	return err
 }
 
-// reachOf is what reaches into the workloads of the context cli talks to:
-// the streams of its ingress, and what its references name.
-func reachOf(ctx context.Context, cli *command.Cli) (*stream.Dialer, workload.Resolver, error) {
-	dialer, err := reach.Dialer(cli, stream.WithExplainer(access.NewStreamExplainer(workload.Mine)))
+// reachOf is what reaches into target in the context cli talks to: the
+// streams of its ingress, and what its references name, among one's own or
+// everybody's.
+func reachOf(ctx context.Context, cli *command.Cli, target Target) (*stream.Dialer, workload.Resolver, error) {
+	audience := target.Way.audience()
+
+	dialer, err := reach.Dialer(cli, stream.WithExplainer(access.NewStreamExplainer(audience)))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -211,12 +224,12 @@ func reachOf(ctx context.Context, cli *command.Cli) (*stream.Dialer, workload.Re
 		return nil, nil, err
 	}
 
-	return dialer, workload.NewResolver(client), nil
+	return dialer, workload.NewClient(client, audience).Resolver(), nil
 }
 
 // filesOf are the files of a VM, or of a container in its Docker VM.
 func filesOf(ctx context.Context, cli *command.Cli, target Target) (transfer.Remote, error) {
-	dialer, resolver, err := reachOf(ctx, cli)
+	dialer, resolver, err := reachOf(ctx, cli, target)
 	if err != nil {
 		return nil, err
 	}

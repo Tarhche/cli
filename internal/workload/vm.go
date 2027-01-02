@@ -148,6 +148,11 @@ func (c *Client) VMs(ctx context.Context) ([]VMManifest, error) {
 	return api.All[VMManifest](ctx, c.api, c.path("vms"), nil)
 }
 
+// VMPage is one page of the VMs; the first is 1.
+func (c *Client) VMPage(ctx context.Context, page uint) (api.Page[VMManifest], error) {
+	return api.List[VMManifest](ctx, c.api, c.path("vms"), nil, page)
+}
+
 // DockerVMs are every Docker VM, which containers, images, networks,
 // volumes and stacks live in.
 func (c *Client) DockerVMs(ctx context.Context) ([]VMManifest, error) {

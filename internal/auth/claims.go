@@ -41,6 +41,12 @@ func claimsOf(token string) claims {
 	return c
 }
 
+// SubjectOf is the uuid of whoever an access token is theirs, read without
+// verifying it: empty for what is no token.
+func SubjectOf(token string) string {
+	return claimsOf(token).Subject
+}
+
 // PermissionsOf are the permissions an access token says its roles allow,
 // read without verifying it: none for what is no token.
 func PermissionsOf(token string) []string {

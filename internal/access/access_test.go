@@ -14,7 +14,6 @@ import (
 
 	"github.com/Tarhche/cli/internal/api"
 	"github.com/Tarhche/cli/internal/stream"
-	"github.com/Tarhche/cli/internal/workload"
 )
 
 // tokenAllowing is an access token whose roles allow permissions.
@@ -47,9 +46,12 @@ func TestRequired(t *testing.T) {
 		required Requirement
 	}{
 		{name: "a route a permission is needed for", method: http.MethodGet, path: "/api/dashboard/users", required: Requirement{Known: true, Permission: "users.index"}},
-		{name: "a route with a parameter", method: http.MethodDelete, path: "/api/dashboard/users/0190d562-39c0", required: Requirement{Known: true, Permission: "users.delete"}},
-		{name: "two parameters", method: http.MethodGet, path: "/api/dashboard/pages/c1/en", required: Requirement{Known: true, Permission: "pages.show"}},
-		{name: "a route whose last segment is a word", method: http.MethodPut, path: "/api/dashboard/users/password", required: Requirement{Known: true, Permission: "users.password.update"}},
+		{name: "a route with a parameter", method: http.MethodDelete, path: "/api/dashboard/users/0190d562-39c0", required: Requirement{Known: true, Permission: "users.delete", OnRecord: true, Record: "0190d562-39c0"}},
+		{name: "two parameters", method: http.MethodGet, path: "/api/dashboard/pages/c1/en", required: Requirement{Known: true, Permission: "pages.show", OnRecord: true, Record: "c1"}},
+		{name: "a parameter not named yet", method: http.MethodGet, path: "/api/dashboard/pages/{correlation_uuid}/{language_code}", required: Requirement{Known: true, Permission: "pages.show", OnRecord: true}},
+		{name: "a record the body names", method: http.MethodPut, path: "/api/dashboard/pages", required: Requirement{Known: true, Permission: "pages.update", OnRecord: true, Field: "correlation_uuid"}},
+		{name: "a parameter that is not what is decided on", method: http.MethodGet, path: "/api/dashboard/workload/vms/v1/containers", required: Requirement{Known: true, Permission: "workload.containers.index"}},
+		{name: "a route whose last segment is a word", method: http.MethodPut, path: "/api/dashboard/users/password", required: Requirement{Known: true, Permission: "users.password.update", OnRecord: true, Field: "uuid"}},
 		{name: "the most specific route of those that match", method: http.MethodDelete, path: "/api/dashboard/profile/sessions/others", required: Requirement{Known: true}},
 		{name: "one's own workload", method: http.MethodGet, path: "/api/dashboard/my/workload/vms", required: Requirement{Known: true, Permission: "self.workload.vms.index"}},
 		{name: "a route whoever is signed in may ask", method: http.MethodGet, path: "/api/dashboard/profile", required: Requirement{Known: true}},
@@ -71,12 +73,13 @@ func TestRequired(t *testing.T) {
 	t.Run("every route names a known method and a rooted path", func(t *testing.T) {
 		t.Parallel()
 
-		for key := range routes {
+		for key, asked := range routes {
 			method, path, found := strings.Cut(key, " ")
 
 			assert.True(t, found, key)
 			assert.Contains(t, []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}, method, key)
 			assert.True(t, strings.HasPrefix(path, "/"), key)
+			assert.False(t, len(asked.permission) == 0 && len(asked.record) > 0, key)
 		}
 	})
 }
@@ -92,32 +95,6 @@ func TestGranted(t *testing.T) {
 		assert.True(t, granted.Has("users.index"))
 		assert.False(t, granted.Has("users.delete"))
 		assert.Empty(t, GrantedBy("not a token"))
-	})
-
-	t.Run("a route its permission is granted for, or none is needed for", func(t *testing.T) {
-		t.Parallel()
-
-		assert.True(t, granted.Allows(http.MethodGet, "/api/dashboard/users"))
-		assert.True(t, granted.Allows(http.MethodGet, "/api/dashboard/my/workload/vms"))
-		assert.False(t, granted.Allows(http.MethodDelete, "/api/dashboard/users/u1"))
-		assert.True(t, granted.Allows(http.MethodGet, "/api/dashboard/profile"), "whoever is signed in")
-		assert.True(t, granted.Allows(http.MethodGet, "/api/home"), "nobody needs a session for it")
-	})
-
-	t.Run("a stream of one's own vm under its self permission or the anybody's, of anybody's under the anybody's alone", func(t *testing.T) {
-		t.Parallel()
-
-		owner := GrantedBy(tokenAllowing("self.workload.vms.exec"))
-		administrator := GrantedBy(tokenAllowing("workload.vms.exec"))
-		nobody := GrantedBy(tokenAllowing("self.workload.vms.attach", "workload.vms.forward"))
-
-		assert.True(t, owner.AllowsStream(stream.ActionExec, workload.Mine))
-		assert.False(t, owner.AllowsStream(stream.ActionExec, workload.Everyone))
-		assert.True(t, administrator.AllowsStream(stream.ActionExec, workload.Mine))
-		assert.True(t, administrator.AllowsStream(stream.ActionExec, workload.Everyone))
-		assert.False(t, nobody.AllowsStream(stream.ActionExec, workload.Mine))
-		assert.False(t, nobody.AllowsStream(stream.ActionExec, workload.Everyone))
-		assert.True(t, nobody.AllowsStream("logs", workload.Everyone), "an action of no vm's")
 	})
 }
 

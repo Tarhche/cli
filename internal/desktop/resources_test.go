@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Tarhche/cli/internal/access"
 	"github.com/Tarhche/cli/internal/api"
-	"github.com/Tarhche/cli/internal/auth"
 	"github.com/Tarhche/cli/internal/desktop"
 	"github.com/Tarhche/cli/internal/resource"
 )
@@ -64,7 +64,8 @@ var messages = resource.Definition{
 	Spam:     "/api/dashboard/contact-us/spam",
 	Actions: []resource.Action{
 		{Name: "read", Description: "Marks it read", Method: http.MethodPut, Path: "/api/dashboard/contact-us/{uuid}/read", Title: "Mark as read", When: `{{not .read}}`},
-		{Name: "archive", Path: "/api/dashboard/my/contact-us/{uuid}/archive", Mine: true, Title: "Archive", Confirm: "Archive it?", When: `{{not .spam}}`},
+		{Name: "archive", Path: "/api/dashboard/contact-us/{uuid}/archive", Title: "Archive", Confirm: "Archive it?", When: `{{not .spam}}`},
+		{Name: "resend", Path: "/api/dashboard/my/contact-us/{uuid}/resend", Mine: true, Title: "Send again"},
 		{Name: "activity", Method: http.MethodGet, Path: "/api/dashboard/contact-us/activity"},
 		{Name: "activity", Method: http.MethodGet, Path: "/api/dashboard/my/contact-us/activity", Mine: true, Title: "Activity"},
 		{Name: "shred", Path: "/api/dashboard/contact-us/{uuid}/shred"},
@@ -94,6 +95,17 @@ var examAttempts = resource.Definition{
 	Key:      []string{"uuid"},
 	Everyone: resource.Paths{List: "/api/dashboard/exam-attempts"},
 	Mine:     resource.Paths{List: "/api/dashboard/my/exam-attempts"},
+}
+
+// definitionOf is the dashboard's own resource of that name.
+func definitionOf(t *testing.T, name string) resource.Definition {
+	t.Helper()
+
+	definitions := resource.All()
+	at := slices.IndexFunc(definitions, func(d resource.Definition) bool { return d.Name == name })
+	require.GreaterOrEqual(t, at, 0, name)
+
+	return definitions[at]
 }
 
 // hidden is a resource the app has no page of.
@@ -131,13 +143,13 @@ func TestResources(t *testing.T) {
 	t.Run("the definitions are every resource the session may list, as its pages are built", func(t *testing.T) {
 		t.Parallel()
 
-		w := withWebsite(t, newWorkspaceGranting(t, nil,
+		w, _ := newWorkspace(t, nil)
+
+		definitions, err := desktop.NewResources(withWebsite(t, w, "https://web.example/"), func() []resource.Definition { return []resource.Definition{pages, messages, hidden, bookmarks} }).Definitions(allowed(
 			"pages.index", "pages.show", "pages.create", "pages.update", "pages.delete", "page.revisions.index", "self.pages.index", "self.pages.show",
 			"contactus.index", "contactus.markAsRead", "permissions.index",
 			"self.bookmarks.index", "self.bookmarks.delete",
-		), "https://web.example/")
-
-		definitions, err := desktop.NewResources(w, func() []resource.Definition { return []resource.Definition{pages, messages, hidden, bookmarks} }).Definitions(context.Background())
+		))
 
 		require.NoError(t, err)
 		assert.Equal(t, []desktop.ResourceDefinition{
@@ -173,7 +185,8 @@ func TestResources(t *testing.T) {
 				Everyone:  desktop.Routes{List: true, Update: true},
 				Actions: []desktop.ResourceAction{
 					{Name: "read", Description: "Marks it read", Title: "Mark as read", Keyed: true, Allowed: true},
-					{Name: "archive", Title: "Archive", Confirm: "Archive it?", Mine: true, Keyed: true, Allowed: true},
+					{Name: "archive", Title: "Archive", Confirm: "Archive it?", Keyed: true, Allowed: true},
+					{Name: "resend", Title: "Send again", Mine: true, Keyed: true, Allowed: true},
 					{Name: "activity", Title: "Activity", Mine: true, Allowed: true},
 				},
 				Filters: []desktop.ResourceFilter{},
@@ -199,9 +212,7 @@ func TestResources(t *testing.T) {
 	t.Run("a link is offered where the session may open its page, and the context reaches it", func(t *testing.T) {
 		t.Parallel()
 
-		w := newWorkspaceGranting(t, nil, "self.pages.index", "pages.index", "pages.show")
-
-		definitions, err := desktop.NewResources(w, func() []resource.Definition { return []resource.Definition{pages} }).Definitions(context.Background())
+		definitions, err := newResources(t, nil, pages).Definitions(allowed("self.pages.index", "pages.index", "pages.show"))
 
 		require.NoError(t, err)
 		require.Len(t, definitions, 1)
@@ -220,9 +231,7 @@ func TestResources(t *testing.T) {
 		offered := func(t *testing.T, permissions ...string) []string {
 			t.Helper()
 
-			w := newWorkspaceGranting(t, nil, permissions...)
-
-			definitions, err := desktop.NewResources(w, func() []resource.Definition { return []resource.Definition{exams, examAttempts} }).Definitions(context.Background())
+			definitions, err := newResources(t, nil, exams, examAttempts).Definitions(allowed(permissions...))
 			require.NoError(t, err)
 
 			return definitions[0].Links[0].Audiences
@@ -236,9 +245,7 @@ func TestResources(t *testing.T) {
 	t.Run("what the session's permissions do not allow is not offered", func(t *testing.T) {
 		t.Parallel()
 
-		w := newWorkspaceGranting(t, nil, "self.pages.index", "pages.show")
-
-		definitions, err := desktop.NewResources(w, func() []resource.Definition { return []resource.Definition{pages, messages, bookmarks} }).Definitions(context.Background())
+		definitions, err := newResources(t, nil, pages, messages, bookmarks).Definitions(allowed("self.pages.index", "pages.show"))
 
 		require.NoError(t, err)
 		require.Len(t, definitions, 1, "a resource none of whose listings is allowed is not offered")
@@ -254,9 +261,7 @@ func TestResources(t *testing.T) {
 		offered := func(t *testing.T, permissions ...string) []desktop.ResourceDefinition {
 			t.Helper()
 
-			w := newWorkspaceGranting(t, nil, permissions...)
-
-			definitions, err := desktop.NewResources(w, func() []resource.Definition { return []resource.Definition{messages} }).Definitions(context.Background())
+			definitions, err := newResources(t, nil, messages).Definitions(allowed(permissions...))
 			require.NoError(t, err)
 
 			return definitions
@@ -280,20 +285,10 @@ func TestResources(t *testing.T) {
 	t.Run("no definitions are none", func(t *testing.T) {
 		t.Parallel()
 
-		definitions, err := newResources(t, nil).Definitions(context.Background())
+		definitions, err := newResources(t, nil).Definitions(allowed("*"))
 
 		require.NoError(t, err)
 		assert.Equal(t, []desktop.ResourceDefinition{}, definitions)
-	})
-
-	t.Run("a session that cannot be had offers nothing", func(t *testing.T) {
-		t.Parallel()
-
-		resources := desktop.NewResources(workspaceFailing(t, nil, auth.ErrSessionEnded), func() []resource.Definition { return []resource.Definition{pages} })
-
-		_, err := resources.Definitions(context.Background())
-
-		assert.ErrorIs(t, err, auth.ErrSessionEnded)
 	})
 
 	t.Run("a context whose configuration cannot be read offers nothing", func(t *testing.T) {
@@ -301,7 +296,7 @@ func TestResources(t *testing.T) {
 
 		resources := desktop.NewResources(brokenWorkspace(t), func() []resource.Definition { return []resource.Definition{pages} })
 
-		_, err := resources.Definitions(context.Background())
+		_, err := resources.Definitions(allowed("*"))
 
 		assert.Error(t, err)
 	})
@@ -312,7 +307,7 @@ func TestResources(t *testing.T) {
 		recorded := newRecorder(http.StatusOK, answer)
 		resources := newResources(t, recorded, pages)
 
-		listing, err := resources.List(context.Background(), "pages", true, desktop.ListQuery{Page: 2, Filters: map[string]string{"language_code": "en", "kind": ""}})
+		listing, err := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{Page: 2, Filters: map[string]string{"language_code": "en", "kind": ""}})
 
 		require.NoError(t, err)
 		assert.Equal(t, request{Method: http.MethodGet, Path: "/api/dashboard/pages", Query: "language_code=en&page=2", Token: "Bearer test-token"}, recorded.last(t))
@@ -332,7 +327,7 @@ func TestResources(t *testing.T) {
 		recorded := newRecorder(http.StatusOK, `{"items":[],"pagination":{"total_pages":0,"current_page":1}}`)
 		resources := newResources(t, recorded, pages)
 
-		listing, err := resources.List(context.Background(), "page", false, desktop.ListQuery{})
+		listing, err := resources.List(context.Background(), allowed("*"), "page", false, desktop.ListQuery{})
 
 		require.NoError(t, err)
 		assert.Equal(t, "/api/dashboard/my/pages", recorded.last(t).Path)
@@ -345,7 +340,7 @@ func TestResources(t *testing.T) {
 
 		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"uuid":"m-1","body":"hi"},{"body":"no key"},{"uuid":""}]}`), messages)
 
-		listing, err := resources.List(context.Background(), "messages", true, desktop.ListQuery{Page: 1})
+		listing, err := resources.List(context.Background(), allowed("*"), "messages", true, desktop.ListQuery{Page: 1})
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"Uuid"}, listing.Columns)
@@ -367,8 +362,8 @@ func TestResources(t *testing.T) {
 
 		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"uuid":"m-1"}]}`), unparsable, unwritable)
 
-		_, parseErr := resources.List(context.Background(), "messages", true, desktop.ListQuery{})
-		_, writeErr := resources.List(context.Background(), "unwritable", true, desktop.ListQuery{})
+		_, parseErr := resources.List(context.Background(), allowed("*"), "messages", true, desktop.ListQuery{})
+		_, writeErr := resources.List(context.Background(), allowed("*"), "unwritable", true, desktop.ListQuery{})
 
 		assert.Error(t, parseErr)
 		assert.Error(t, writeErr)
@@ -379,7 +374,7 @@ func TestResources(t *testing.T) {
 
 		resources := newResources(t, newRecorder(http.StatusForbidden, `{"code":"forbidden"}`), pages)
 
-		_, listErr := resources.List(context.Background(), "pages", true, desktop.ListQuery{})
+		_, listErr := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{})
 		deleteErr := resources.Delete(context.Background(), "pages", true, []string{"c-1", "en"})
 
 		assert.True(t, api.IsForbidden(listErr))
@@ -393,8 +388,8 @@ func TestResources(t *testing.T) {
 		w, h := newWorkspace(t, recorded)
 		resources := desktop.NewResources(withWebsite(t, w, "https://web.example/"), func() []resource.Definition { return []resource.Definition{pages} })
 
-		everybodys, everybodysErr := resources.List(context.Background(), "pages", true, desktop.ListQuery{})
-		mine, mineErr := resources.List(context.Background(), "pages", false, desktop.ListQuery{})
+		everybodys, everybodysErr := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{})
+		mine, mineErr := resources.List(context.Background(), allowed("*"), "pages", false, desktop.ListQuery{})
 
 		require.NoError(t, everybodysErr)
 		require.NoError(t, mineErr)
@@ -418,7 +413,7 @@ func TestResources(t *testing.T) {
 		w, _ := newWorkspace(t, newRecorder(http.StatusOK, `{"items":[{"correlation_uuid":"درباره","language_code":"fa","published":true}]}`))
 		resources := desktop.NewResources(withWebsite(t, w, "https://web.example"), func() []resource.Definition { return []resource.Definition{pages} })
 
-		listing, err := resources.List(context.Background(), "pages", true, desktop.ListQuery{})
+		listing, err := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{})
 
 		require.NoError(t, err)
 		assert.Equal(t, "https://web.example/fa/pages/%D8%AF%D8%B1%D8%A8%D8%A7%D8%B1%D9%87", listing.Rows[0].Links["View page"])
@@ -430,7 +425,7 @@ func TestResources(t *testing.T) {
 		recorded := newRecorder(http.StatusOK, `{"items":[{"uuid":"m-1","read":false}],"pagination":{"total_pages":1,"current_page":1}}`)
 		resources := newResources(t, recorded, messages, pages)
 
-		listing, err := resources.List(context.Background(), "messages", false, desktop.ListQuery{Page: 1, Spam: true})
+		listing, err := resources.List(context.Background(), allowed("*"), "messages", false, desktop.ListQuery{Page: 1, Spam: true})
 
 		require.NoError(t, err)
 		assert.Equal(t, "/api/dashboard/contact-us/spam", recorded.last(t).Path)
@@ -438,7 +433,7 @@ func TestResources(t *testing.T) {
 		assert.Equal(t, []string{"read"}, listing.Rows[0].Actions)
 		assert.JSONEq(t, `{"uuid":"m-1","read":false,"spam":true}`, string(listing.Rows[0].Item))
 
-		_, err = resources.List(context.Background(), "pages", true, desktop.ListQuery{Spam: true})
+		_, err = resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{Spam: true})
 
 		assert.EqualError(t, err, "Pages cannot be listed here")
 	})
@@ -448,10 +443,75 @@ func TestResources(t *testing.T) {
 
 		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"correlation_uuid":"c-1","language_code":"en","published":true,"cover":"f-1"}]}`), pages)
 
-		listing, err := resources.List(context.Background(), "pages", true, desktop.ListQuery{})
+		listing, err := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{})
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"Cover"}, slices.Collect(maps.Keys(listing.Rows[0].Links)))
+	})
+
+	t.Run("a row is offered what the session's roles allow of that one alone", func(t *testing.T) {
+		t.Parallel()
+
+		w, _ := newWorkspace(t, newRecorder(http.StatusOK, answer))
+		resources := desktop.NewResources(withWebsite(t, w, "https://web.example"), func() []resource.Definition { return []resource.Definition{pages} })
+		may := access.Access{Statements: []access.Statement{
+			{Effect: "allow", Action: "*", Resources: []string{"*"}},
+			{Effect: "disallow", Action: "pages.update", Resources: []string{"c-1"}},
+			{Effect: "disallow", Action: "pages.delete", Resources: []string{"c-1"}},
+			{Effect: "disallow", Action: "page.revisions.index", Resources: []string{"c-2"}},
+		}}
+
+		listing, err := resources.List(context.Background(), may, "pages", true, desktop.ListQuery{})
+
+		require.NoError(t, err)
+		require.Len(t, listing.Rows, 2)
+		assert.ElementsMatch(t, []string{"Cover", "Revisions"}, slices.Collect(maps.Keys(listing.Rows[0].Links)))
+		assert.ElementsMatch(t, []string{"Cover", "Edit page"}, slices.Collect(maps.Keys(listing.Rows[1].Links)))
+		assert.False(t, listing.Rows[0].Deletable)
+		assert.True(t, listing.Rows[1].Deletable)
+	})
+
+	t.Run("an action is offered of the rows the session's roles allow it of", func(t *testing.T) {
+		t.Parallel()
+
+		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"uuid":"m-1"},{"uuid":"m-2"}]}`), messages)
+		may := access.Access{Statements: []access.Statement{{Effect: "allow", Action: "contactus.markAsRead", Resources: []string{"m-2"}}}}
+
+		listing, err := resources.List(context.Background(), may, "messages", true, desktop.ListQuery{})
+
+		require.NoError(t, err)
+		require.Len(t, listing.Rows, 2)
+		assert.NotContains(t, listing.Rows[0].Actions, "read")
+		assert.Contains(t, listing.Rows[1].Actions, "read")
+	})
+
+	t.Run("a row that is not deleted says so", func(t *testing.T) {
+		t.Parallel()
+
+		kept := pages
+		kept.App.Protected = `{{.pinned}}`
+		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"correlation_uuid":"c-1","language_code":"en","pinned":true},{"correlation_uuid":"c-2","language_code":"en"}]}`), kept)
+
+		listing, err := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{})
+
+		require.NoError(t, err)
+		require.Len(t, listing.Rows, 2)
+		assert.False(t, listing.Rows[0].Deletable)
+		assert.True(t, listing.Rows[1].Deletable)
+	})
+
+	t.Run("what is deleted by a field of its body is offered by that", func(t *testing.T) {
+		t.Parallel()
+
+		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"object_uuid":"o-1","language_code":"en"},{"object_uuid":"o-2","language_code":"en"}]}`), bookmarks)
+		may := access.Access{Statements: []access.Statement{{Effect: "allow", Action: "self.bookmarks.delete", Resources: []string{"o-1"}}}}
+
+		listing, err := resources.List(context.Background(), may, "bookmarks", false, desktop.ListQuery{})
+
+		require.NoError(t, err)
+		require.Len(t, listing.Rows, 2)
+		assert.True(t, listing.Rows[0].Deletable)
+		assert.False(t, listing.Rows[1].Deletable)
 	})
 
 	t.Run("a row is offered the actions that hold for it, and says whether it is deleted", func(t *testing.T) {
@@ -459,16 +519,96 @@ func TestResources(t *testing.T) {
 
 		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"uuid":"m-1","read":false},{"uuid":"m-2","read":true,"pinned":true}]}`), messages, pages)
 
-		listing, err := resources.List(context.Background(), "messages", true, desktop.ListQuery{})
-		pagesListing, pagesErr := resources.List(context.Background(), "pages", true, desktop.ListQuery{})
+		listing, err := resources.List(context.Background(), allowed("*"), "messages", true, desktop.ListQuery{})
+		keyless, keylessErr := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{})
 
 		require.NoError(t, err)
-		require.NoError(t, pagesErr)
+		require.NoError(t, keylessErr)
 		assert.Equal(t, []string{"read", "archive"}, listing.Rows[0].Actions)
 		assert.Equal(t, []string{"archive"}, listing.Rows[1].Actions)
-		assert.False(t, listing.Rows[0].Protected)
-		assert.True(t, listing.Rows[1].Protected)
-		assert.False(t, pagesListing.Rows[0].Protected, "what says nothing of it is deleted")
+		assert.False(t, listing.Rows[0].Deletable, "messages are not deleted")
+		assert.False(t, listing.Rows[1].Deletable)
+		assert.False(t, keyless.Rows[0].Deletable, "what says no key cannot be named")
+	})
+
+	t.Run("what only everybody's route deletes is deleted in everybody's listing", func(t *testing.T) {
+		t.Parallel()
+
+		licenses := resource.Definition{
+			Name: "license", Plural: "licenses", Title: "Licenses", Key: []string{"uuid"},
+			Mine:     resource.Paths{List: "/api/dashboard/my/licenses"},
+			Everyone: resource.Paths{List: "/api/dashboard/licenses", Delete: "/api/dashboard/licenses/{uuid}"},
+		}
+		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"uuid":"l-1"}]}`), licenses)
+
+		mine, mineErr := resources.List(context.Background(), allowed("*"), "licenses", false, desktop.ListQuery{})
+		everybodys, everybodysErr := resources.List(context.Background(), allowed("*"), "licenses", true, desktop.ListQuery{})
+
+		require.NoError(t, mineErr)
+		require.NoError(t, everybodysErr)
+		assert.False(t, mine.Rows[0].Deletable)
+		assert.True(t, everybodys.Rows[0].Deletable)
+	})
+
+	t.Run("an exam is gone on with by whoever may attend it, as anybody's or as what they wrote", func(t *testing.T) {
+		t.Parallel()
+
+		attempts := definitionOf(t, "exam-attempt")
+		attendable := definitionOf(t, "attendable-exam")
+		answer := `{"items":[
+			{"uuid":"a-1","exam_uuid":"x-1","exam_title":"Go","exam_author_uuid":"u-1","language_code":"en","status":"in_progress"},
+			{"uuid":"a-2","exam_uuid":"x-2","exam_title":"Go","exam_author_uuid":"u-2","language_code":"en","status":"in_progress"},
+			{"uuid":"a-3","exam_uuid":"x-1","exam_title":"Go","exam_author_uuid":"u-1","language_code":"en","status":"passed"}
+		]}`
+
+		offered := func(everyone bool, actions ...string) (resumed, finished []string) {
+			w, _ := newWorkspace(t, newRecorder(http.StatusOK, answer))
+			resources := desktop.NewResources(withWebsite(t, w, "https://web.example"), func() []resource.Definition { return []resource.Definition{attempts, attendable} })
+			listing, err := resources.List(context.Background(), allowed(actions...), "exam-attempts", everyone, desktop.ListQuery{})
+			require.NoError(t, err)
+
+			for _, row := range listing.Rows {
+				if len(row.Links["Resume"]) > 0 {
+					resumed = append(resumed, row.Key[0])
+				}
+
+				if slices.Contains(row.Actions, "finish") {
+					finished = append(finished, row.Key[0])
+				}
+			}
+
+			return resumed, finished
+		}
+
+		for _, one := range []struct {
+			actions []string
+			may     []string
+		}{
+			{actions: []string{"exams.attend"}, may: []string{"a-1", "a-2"}},
+			{actions: []string{"self.exams.attend"}, may: []string{"a-1"}},
+			{actions: []string{"self.exam.attempts.index"}},
+		} {
+			resumed, finished := offered(false, one.actions...)
+			assert.Equal(t, one.may, resumed, one.actions)
+			assert.Equal(t, one.may, finished, one.actions)
+		}
+
+		resumed, finished := offered(true, "*")
+		assert.Empty(t, resumed, "nobody goes on with somebody else's")
+		assert.Empty(t, finished)
+	})
+
+	t.Run("the exams to attend are for whoever may attend any", func(t *testing.T) {
+		t.Parallel()
+
+		resources := newResources(t, nil, definitionOf(t, "attendable-exam"))
+
+		for action, offered := range map[string]int{"exams.attend": 1, "self.exams.attend": 1, "exams.index": 0} {
+			definitions, err := resources.Definitions(allowed(action))
+
+			require.NoError(t, err)
+			assert.Len(t, definitions, offered, action)
+		}
 	})
 
 	t.Run("a column none of a page's rows says anything in is left out", func(t *testing.T) {
@@ -476,7 +616,7 @@ func TestResources(t *testing.T) {
 
 		resources := newResources(t, newRecorder(http.StatusOK, `{"items":[{"correlation_uuid":"c-1","language_code":"en"},{"correlation_uuid":"c-2","language_code":"fa","title":"Hi"}]}`), pages)
 
-		listing, err := resources.List(context.Background(), "pages", true, desktop.ListQuery{})
+		listing, err := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{})
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"Id", "Language", "Title"}, listing.Columns)
@@ -510,7 +650,7 @@ func TestResources(t *testing.T) {
 		)
 
 		for _, name := range []string{"link", "when", "protected", "unwritable-link", "unwritable-when", "unwritable-protected"} {
-			_, err := resources.List(context.Background(), name, true, desktop.ListQuery{})
+			_, err := resources.List(context.Background(), allowed("*"), name, true, desktop.ListQuery{})
 
 			assert.Error(t, err, name)
 		}
@@ -542,7 +682,7 @@ func TestResources(t *testing.T) {
 		recorded := newRecorder(http.StatusOK, `{}`)
 		resources := newResources(t, recorded, messages, bookmarks)
 
-		_, listErr := resources.List(context.Background(), "bookmarks", true, desktop.ListQuery{})
+		_, listErr := resources.List(context.Background(), allowed("*"), "bookmarks", true, desktop.ListQuery{})
 		deleteErr := resources.Delete(context.Background(), "messages", true, []string{"m-1"})
 
 		assert.EqualError(t, listErr, "Bookmarks cannot be listed here")
@@ -569,7 +709,10 @@ func TestResources(t *testing.T) {
 		assert.Equal(t, "/api/dashboard/contact-us/m-1/read", readRequest.Path)
 		assert.Empty(t, readRequest.Body)
 		assert.Equal(t, http.MethodPost, archiveRequest.Method)
-		assert.Equal(t, "/api/dashboard/my/contact-us/m-1/archive", archiveRequest.Path)
+		assert.Equal(t, "/api/dashboard/contact-us/m-1/archive", archiveRequest.Path)
+
+		_, err := resources.Action(context.Background(), "messages", "resend", true, []string{"m-1"})
+		assert.EqualError(t, err, "Messages cannot be asked to resend", "which is asked of one's own alone")
 	})
 
 	t.Run("an action of the resource is asked of the audience asked", func(t *testing.T) {
@@ -617,7 +760,7 @@ func TestResources(t *testing.T) {
 
 		resources := newResources(t, nil, pages)
 
-		_, listErr := resources.List(context.Background(), "spells", true, desktop.ListQuery{})
+		_, listErr := resources.List(context.Background(), allowed("*"), "spells", true, desktop.ListQuery{})
 		deleteErr := resources.Delete(context.Background(), "spells", true, nil)
 		_, actionErr := resources.Action(context.Background(), "spells", "cast", true, nil)
 
@@ -631,7 +774,7 @@ func TestResources(t *testing.T) {
 
 		resources := desktop.NewResources(brokenWorkspace(t), func() []resource.Definition { return []resource.Definition{pages} })
 
-		_, listErr := resources.List(context.Background(), "pages", true, desktop.ListQuery{})
+		_, listErr := resources.List(context.Background(), allowed("*"), "pages", true, desktop.ListQuery{})
 		deleteErr := resources.Delete(context.Background(), "pages", true, []string{"c-1", "en"})
 
 		assert.Error(t, listErr)

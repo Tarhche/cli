@@ -65,6 +65,9 @@ type Remote interface {
 	// Extract unpacks the tar archive r into the directory dir, keeping
 	// the owners its entries name when owners says so.
 	Extract(ctx context.Context, dir string, r io.Reader, owners bool) error
+
+	// List is what the directory path holds, its directories first.
+	List(ctx context.Context, path string) ([]Entry, error)
 }
 
 // Info is what a path is in a workload.
@@ -86,6 +89,10 @@ type Options struct {
 	// docker cp's --archive does; otherwise it is owned by whoever unpacks
 	// it there.
 	CopyUIDGID bool
+
+	// Progress is told how many bytes of the archive a copy is carried in
+	// went by, as they do; nil is told nothing.
+	Progress func(done int64)
 }
 
 // NotFoundError is a path that is not in a workload.
@@ -103,7 +110,7 @@ func (e *NotFoundError) Error() string {
 // When dst is Stdio the archive is written to stdout as it is.
 func Download(ctx context.Context, remote Remote, src, dst string, stdout io.Writer, options Options) (int64, error) {
 	if dst == Stdio {
-		counted := &countingWriter{w: stdout}
+		counted := &countingWriter{w: stdout, tell: options.Progress}
 		err := remote.Archive(ctx, src, options.FollowLink, counted)
 
 		return counted.n.Load(), err
@@ -129,7 +136,7 @@ func Download(ctx context.Context, remote Remote, src, dst string, stdout io.Wri
 		_ = writer.CloseWithError(archiveErr)
 	}()
 
-	counted := &countingReader{r: reader}
+	counted := &countingReader{r: reader, tell: options.Progress}
 
 	err = unpack(counted, archiveName(src), destination)
 	if err == nil {
@@ -170,7 +177,7 @@ func Upload(ctx context.Context, remote Remote, src, dst string, stdin io.Reader
 			return 0, fmt.Errorf("%w: %s, which an archive is unpacked into", ErrNotDirectory, dst)
 		}
 
-		counted := &countingReader{r: stdin}
+		counted := &countingReader{r: stdin, tell: options.Progress}
 		err := remote.Extract(ctx, destination.path, counted, options.CopyUIDGID)
 
 		return counted.n.Load(), err
@@ -195,7 +202,7 @@ func Upload(ctx context.Context, remote Remote, src, dst string, stdin io.Reader
 		packed <- err
 	}()
 
-	counted := &countingReader{r: reader}
+	counted := &countingReader{r: reader, tell: options.Progress}
 	err = remote.Extract(ctx, placement.dir, counted, options.CopyUIDGID)
 
 	_ = reader.CloseWithError(errStopped)
@@ -256,28 +263,42 @@ func archiveName(path string) string {
 	return base
 }
 
-// countingReader counts what is read through it.
+// countingReader counts what is read through it, and tells tell, when there
+// is one.
 type countingReader struct {
-	r io.Reader
-	n atomic.Int64
+	r    io.Reader
+	n    atomic.Int64
+	tell func(int64)
 }
 
 func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
-	c.n.Add(int64(n))
+	count(&c.n, n, c.tell)
 
 	return n, err
 }
 
-// countingWriter counts what is written through it.
+// countingWriter counts what is written through it, and tells tell, when
+// there is one.
 type countingWriter struct {
-	w io.Writer
-	n atomic.Int64
+	w    io.Writer
+	n    atomic.Int64
+	tell func(int64)
 }
 
 func (c *countingWriter) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
-	c.n.Add(int64(n))
+	count(&c.n, n, c.tell)
 
 	return n, err
+}
+
+// count adds n to counted, and tells tell, when there is one, what it comes
+// to.
+func count(counted *atomic.Int64, n int, tell func(int64)) {
+	done := counted.Add(int64(n))
+
+	if tell != nil && n > 0 {
+		tell(done)
+	}
 }
