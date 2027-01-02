@@ -40,7 +40,7 @@ jobs:
           echo "golangci-lint=${version:?the Dockerfile names no golangci/golangci-lint image}" >> "$GITHUB_OUTPUT"
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           version: ${{ steps.tools.outputs.golangci-lint }}
 
